@@ -1,4 +1,5 @@
 import { analyzeUrl } from "./security/url-analyzer.js";
+import { classifyDownloadDanger } from "./security/download-classifier.js";
 
 const MAX_EVENTS = 50;
 const DYNAMIC_RULE_ID_MIN = 50000;
@@ -155,9 +156,6 @@ async function removeBlockedDomain(input) {
 }
 
 async function handleDangerousDownload(downloadId, danger, createdItem = null) {
-  const dangerousStates = new Set(["file", "url", "content", "uncommon", "host", "unwanted", "accountCompromise", "blockedTooLarge", "blockedScanFailed", "deepScannedFailed", "deepScannedOpenedDangerous"]);
-  if (!dangerousStates.has(danger)) return;
-
   let origin = "Unknown source";
   let extension = "unknown";
   try {
@@ -174,29 +172,76 @@ async function handleDangerousDownload(downloadId, danger, createdItem = null) {
       if (parts.length > 1) extension = parts.pop().slice(0, 12).toLowerCase();
     }
   } catch {
-    // A failed metadata lookup must not be treated as a clean download.
+    // Metadata failures must never be interpreted as a clean scan.
   }
 
-  const existing = await chrome.storage.local.get(["securityEvents"]);
-  const priorEvents = Array.isArray(existing.securityEvents) ? existing.securityEvents : [];
-  if (priorEvents.some((event) => event.category === "browser-download-warning" && event.downloadId === downloadId)) {
+  const stored = await chrome.storage.local.get(["securityEvents", "unreadDownloadAlerts"]);
+  const events = Array.isArray(stored.securityEvents) ? stored.securityEvents : [];
+  const existingIndex = events.findIndex((event) =>
+    event.category === "browser-download-warning" && event.downloadId === downloadId
+  );
+  const existingEvent = existingIndex >= 0 ? events[existingIndex] : null;
+
+  const resolvedStates = new Set(["safe", "deepScannedSafe"]);
+  if (resolvedStates.has(danger)) {
+    if (!existingEvent) return;
+    events[existingIndex] = {
+      ...existingEvent,
+      currentDangerState: danger,
+      classification: "cleared",
+      severity: "info",
+      title: "Chrome reports the download as safe after review",
+      message: "Chrome's latest download state is " + danger + ". This is Chrome's result, not an independent NeoX file scan.",
+      updatedAt: new Date().toISOString()
+    };
+    await chrome.storage.local.set({ securityEvents: events.slice(0, MAX_EVENTS) });
     return;
   }
 
-  const stored = await chrome.storage.local.get(["unreadDownloadAlerts"]);
-  const unread = Number.isInteger(stored.unreadDownloadAlerts) ? stored.unreadDownloadAlerts : 0;
-  const nextUnread = Math.min(unread + 1, 99);
-  await chrome.storage.local.set({ unreadDownloadAlerts: nextUnread });
-  await appendEvent({
+  const classification = classifyDownloadDanger(danger);
+  if (!classification) return;
+
+  const event = {
+    id: existingEvent?.id || (Date.now() + "-" + Math.random().toString(16).slice(2, 8)),
+    timestamp: existingEvent?.timestamp || new Date().toISOString(),
+    updatedAt: existingEvent ? new Date().toISOString() : null,
     category: "browser-download-warning",
-    severity: "high",
+    severity: classification.severity,
+    classification: classification.level,
+    title: classification.title,
+    message: classification.message,
     downloadId,
     danger,
+    currentDangerState: danger,
     origin,
     fileExtension: extension,
-    message: "Chrome classified a download as potentially dangerous (" + danger + "). NeoX has not independently scanned the file contents."
+    source: "chrome-downloads-danger-state",
+    neoXFileScanPerformed: false
+  };
+
+  if (existingIndex >= 0) {
+    events[existingIndex] = event;
+  } else {
+    events.unshift(event);
+  }
+
+  const unread = Number.isInteger(stored.unreadDownloadAlerts) ? stored.unreadDownloadAlerts : 0;
+  const nextUnread = existingEvent ? unread : Math.min(unread + 1, 99);
+  await chrome.storage.local.set({
+    securityEvents: events.slice(0, MAX_EVENTS),
+    unreadDownloadAlerts: nextUnread
   });
   await updateDangerBadge(nextUnread);
+}
+
+let downloadProcessingQueue = Promise.resolve();
+
+function enqueueDownloadEvent(downloadId, danger, item = null) {
+  downloadProcessingQueue = downloadProcessingQueue
+    .then(() => handleDangerousDownload(downloadId, danger, item))
+    .catch((error) => {
+      console.error("NeoX could not process a download danger state:", error);
+    });
 }
 
 chrome.runtime.onInstalled.addListener(() => {
@@ -209,17 +254,13 @@ chrome.runtime.onStartup.addListener(() => {
 
 chrome.downloads.onCreated.addListener((item) => {
   if (item && typeof item.danger === "string") {
-    void handleDangerousDownload(item.id, item.danger, item).catch((error) => {
-      console.error("NeoX could not record a new download warning:", error);
-    });
+    enqueueDownloadEvent(item.id, item.danger, item);
   }
 });
 
 chrome.downloads.onChanged.addListener((delta) => {
   if (delta.danger && typeof delta.danger.current === "string") {
-    void handleDangerousDownload(delta.id, delta.danger.current).catch((error) => {
-      console.error("NeoX could not record a download warning:", error);
-    });
+    enqueueDownloadEvent(delta.id, delta.danger.current);
   }
 });
 
