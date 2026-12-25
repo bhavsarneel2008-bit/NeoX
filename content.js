@@ -315,24 +315,128 @@ function analyzeHiddenText(el) {
     };
 }
 
+function collectElementsIncludingOpenShadowRoots(root, limit = 6000) {
+    const collected = [];
+    const visitedRoots = new Set();
+
+    function visit(currentRoot) {
+        if (!currentRoot || visitedRoots.has(currentRoot) || collected.length >= limit) return;
+        visitedRoots.add(currentRoot);
+
+        let elements = [];
+        try {
+            elements = currentRoot.querySelectorAll ? currentRoot.querySelectorAll("*") : [];
+        } catch {
+            return;
+        }
+
+        for (const element of elements) {
+            if (collected.length >= limit) break;
+            collected.push(element);
+            if (element.shadowRoot) visit(element.shadowRoot);
+        }
+    }
+
+    visit(root);
+    return collected;
+}
+
 function scanForHiddenText() {
     const findings = [];
-    document.querySelectorAll("body *").forEach(el => {
-        if (isInsidePanel(el)) return;
-        if (["SCRIPT", "STYLE", "NOSCRIPT", "TEMPLATE"].includes(el.tagName)) return;
-        if (!hasDirectText(el)) return;
+    const seen = new Set();
+    const scanRoot = document.body || document.documentElement;
+    if (!scanRoot) return findings;
+
+    for (const el of collectElementsIncludingOpenShadowRoots(scanRoot)) {
+        if (isInsidePanel(el)) continue;
+        if (["SCRIPT", "STYLE", "NOSCRIPT", "TEMPLATE"].includes(el.tagName)) continue;
+        if (!hasDirectText(el)) continue;
 
         const finding = analyzeHiddenText(el);
-        if (!finding) return;
+        if (!finding) continue;
 
-        const duplicate = findings.some(existing =>
-            existing.text === finding.text &&
-            existing.reasons.join("|") === finding.reasons.join("|")
-        );
-
-        if (!duplicate) findings.push(finding);
-    });
+        const key = finding.text + "|" + finding.reasons.join("|");
+        if (seen.has(key)) continue;
+        seen.add(key);
+        findings.push(finding);
+        if (findings.length >= 50) break;
+    }
     return findings;
+}
+
+function scanForScamSignals() {
+    const findings = [];
+    const pageText = (document.body?.innerText || "").slice(0, 30000);
+
+    const urgencyPattern = /\\b(urgent|immediately|within\\s+\\d+\\s+(minutes?|hours?)|account\\s+(suspended|locked|disabled)|final\\s+notice|act\\s+now)\\b/i;
+    const credentialPattern = /\\b(verify\\s+(your\\s+)?(account|identity|password)|confirm\\s+(your\\s+)?(password|credentials)|login\\s+to\\s+avoid|update\\s+your\\s+bank)\\b/i;
+    const paymentPattern = /\\b(pay\\s+(a\\s+)?(fee|deposit|tax)|claim\\s+(your\\s+)?prize|guaranteed\\s+(returns?|profit)|double\\s+your\\s+money|urgent\\s+payment)\\b/i;
+
+    const urgency = urgencyPattern.test(pageText);
+    const credentialPressure = credentialPattern.test(pageText);
+    const paymentPressure = paymentPattern.test(pageText);
+
+    if (urgency && (credentialPressure || paymentPressure)) {
+        const matchedThemes = [
+            urgency ? "urgency or threat language" : null,
+            credentialPressure ? "account or credential request" : null,
+            paymentPressure ? "payment or financial inducement" : null
+        ].filter(Boolean);
+
+        findings.push({
+            id: "combined-social-engineering-language",
+            title: "Combination of social-engineering indicators",
+            detail: "The visible page text combines " + matchedThemes.join(" with ") + ". This is a weak contextual signal and may also occur on legitimate notices.",
+            severity: "medium",
+            source: "visible-page-text-patterns"
+        });
+    }
+
+    const forms = Array.from(document.forms || []).slice(0, 100);
+    for (const form of forms) {
+        if (isInsidePanel(form)) continue;
+        const passwordCount = form.querySelectorAll('input[type="password"]').length;
+        if (!passwordCount) continue;
+
+        let actionUrl;
+        try {
+            actionUrl = new URL(form.getAttribute("action") || window.location.href, window.location.href);
+        } catch {
+            findings.push({
+                id: "invalid-credential-form-action",
+                title: "Credential form has an invalid destination",
+                detail: "A password form has an action URL that could not be safely parsed.",
+                severity: "high",
+                source: "form-structure"
+            });
+            continue;
+        }
+
+        if (window.location.protocol === "https:" && actionUrl.protocol === "http:") {
+            findings.push({
+                id: "insecure-credential-form-action",
+                title: "Password form submits over HTTP",
+                detail: "A password form appears to submit to an unencrypted HTTP destination.",
+                severity: "high",
+                source: "form-structure"
+            });
+        } else if (actionUrl.origin !== window.location.origin) {
+            findings.push({
+                id: "cross-origin-credential-form",
+                title: "Password form submits to another origin",
+                detail: "A password form submits to a different origin. This can be legitimate for identity providers, but the destination should be verified.",
+                severity: "medium",
+                source: "form-structure"
+            });
+        }
+    }
+
+    const seen = new Set();
+    return findings.filter((finding) => {
+        if (seen.has(finding.id)) return false;
+        seen.add(finding.id);
+        return true;
+    });
 }
 
 function addText(parent, tag, text, styles = {}) {
@@ -920,17 +1024,25 @@ if (typeof chrome !== "undefined" && chrome.runtime?.onMessage) {
         }
 
         try {
-            const findings = scanForHiddenText().slice(0, 20).map((finding) => ({
+            const hiddenFindings = scanForHiddenText().slice(0, 20).map((finding) => ({
                 tag: finding.tag,
-                timestamp: finding.timestamp,
                 hiddenRisk: finding.hiddenRisk,
                 instructionRisk: finding.instructionRisk,
                 unicodeRisk: finding.unicodeRisk,
                 overallRisk: finding.overallRisk,
-                reasons: Array.isArray(finding.reasons) ? finding.reasons.slice(0, 5) : []
+                reasons: Array.isArray(finding.reasons) ? finding.reasons.slice(0, 5) : [],
+                category: "ai-sentinel"
+            }));
+            const scamFindings = scanForScamSignals().slice(0, 10).map((finding) => ({
+                id: finding.id,
+                title: finding.title,
+                detail: finding.detail,
+                severity: finding.severity,
+                source: finding.source,
+                category: "scamshield"
             }));
 
-            sendResponse({ ok: true, findings });
+            sendResponse({ ok: true, findings: [...hiddenFindings, ...scamFindings].slice(0, 25) });
         } catch (error) {
             console.error("NeoX AI Sentinel page scan failed:", error);
             sendResponse({ ok: false, error: "The local page scan could not complete." });
