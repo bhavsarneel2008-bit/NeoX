@@ -1,0 +1,13 @@
+{
+  "name": "neox-shield",
+  "private": true,
+  "version": "2.0.0",
+  "type": "module",
+  "description": "NeoX browser security extension foundation",
+  "scripts": {
+    "test": "node --test"
+  },
+  "engines": {
+    "node": ">=20"
+  }
+}
