@@ -1,0 +1,35 @@
+import test from "node:test";
+import assert from "node:assert/strict";
+import { readFileSync, existsSync } from "node:fs";
+import { resolve } from "node:path";
+
+const root = process.cwd();
+const manifest = JSON.parse(readFileSync(resolve(root, "manifest.json"), "utf8"));
+
+test("manifest is version 3 and has the NeoX Shield action", () => {
+  assert.equal(manifest.manifest_version, 3);
+  assert.equal(manifest.name, "NeoX Shield");
+  assert.equal(manifest.version, "2.0.0");
+  assert.equal(manifest.action.default_popup, "popup.html");
+});
+
+test("declared extension files exist", () => {
+  assert.ok(existsSync(resolve(root, manifest.background.service_worker)));
+  assert.ok(existsSync(resolve(root, manifest.action.default_popup)));
+  for (const script of manifest.content_scripts.flatMap((entry) => entry.js || [])) {
+    assert.ok(existsSync(resolve(root, script)), "Missing content script: " + script);
+  }
+});
+
+test("required permissions for the implemented foundation are declared", () => {
+  for (const permission of ["storage", "activeTab", "declarativeNetRequest", "downloads"]) {
+    assert.ok(manifest.permissions.includes(permission), "Missing permission: " + permission);
+  }
+});
+
+test("content script scope is restricted to HTTP and HTTPS patterns", () => {
+  const matches = manifest.content_scripts.flatMap((entry) => entry.matches || []);
+  assert.ok(matches.includes("http://*/*"));
+  assert.ok(matches.includes("https://*/*"));
+  assert.ok(!matches.includes("<all_urls>"));
+});
