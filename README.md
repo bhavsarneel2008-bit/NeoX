@@ -1,8 +1,9 @@
-# NeoX 2.0 — NeoX Shield
+# NeoX 2.0
 
 NeoX is evolving from a browser-side prompt-injection detector into a modular, local-first browser security platform, with a separately engineered Windows companion planned for later phases.
 
-**Current branch:** `neox/2.0-foundation`  
+**Project:** NeoX 2.0  
+**Release branch:** `main`  
 **Extension format:** Chrome Manifest V3  
 **Current release status:** Development foundation — not a full antivirus product.
 
@@ -15,7 +16,7 @@ The NeoX popup can now request an on-device page scan and display a limited summ
 
 This scanner is heuristic and does not prove that a webpage is malicious. Its false-positive and false-negative rates have not yet been measured on an independent dataset.
 
-### NeoX Shield foundation
+### NeoX browser security platform
 - Manifest V3 background service worker.
 - Local-only URL anomaly analysis.
 - Signals for embedded URL credentials, punycode hostnames, direct IP hosts, unencrypted HTTP, certain brand-like hostname patterns, deep subdomains and non-standard ports.
@@ -46,13 +47,13 @@ Download events record Chrome's own danger classifications. NeoX does not indepe
 
 ## Install from source
 
-1. Download the `neox/2.0-foundation` branch as a ZIP, or clone that branch.
+1. Download the `main` branch as a ZIP, or clone the NeoX repository.
 2. Extract the ZIP completely.
 3. Open `chrome://extensions`.
 4. Enable **Developer mode**.
 5. Select **Load unpacked**.
 6. Select the NeoX repository's top-level folder — the folder that directly contains `manifest.json`.
-7. Pin NeoX Shield from Chrome's Extensions menu and open its popup.
+7. Pin NeoX from Chrome's Extensions menu and open its popup.
 
 Do not select a nested `files` folder unless that folder itself contains the extension's root `manifest.json`.
 
@@ -64,7 +65,7 @@ Install Node.js 20 or later, open a terminal in the repository root, and run:
 npm test
 ```
 
-GitHub Actions runs this test suite on pushes to `main` and `neox/2.0-foundation`, and on pull requests targeting `main`.
+GitHub Actions runs this test suite on pushes to `main`, and on pull requests targeting `main`.
 
 ## Project structure
 
