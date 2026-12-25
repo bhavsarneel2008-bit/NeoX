@@ -38,6 +38,19 @@
       <button id="blockCurrentButton" class="secondary-button" type="button" disabled>Block this domain</button>
     </section>
 
+    <section class="section ai-section">
+      <div class="section-heading">
+        <div>
+          <div class="eyebrow">AI SENTINEL</div>
+          <h2>Hidden instruction scan</h2>
+        </div>
+        <span id="aiFindingCount" class="count">—</span>
+      </div>
+      <p class="small-note">Scans accessible page text locally for hidden instruction-like content and suspicious Unicode. Findings are heuristic signals, not proof of an attack.</p>
+      <button id="scanPageButton" class="secondary-button scan-button" type="button">Scan page content</button>
+      <ul id="aiFindingList" class="item-list"></ul>
+    </section>
+
     <section class="section">
       <div class="section-heading">
         <div>
