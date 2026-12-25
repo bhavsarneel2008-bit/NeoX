@@ -68,7 +68,7 @@ test("user preferences are validated and enforced", () => {
 
 test("build script packages only runtime files", () => {
   const source = read("scripts/build.mjs");
-  assert.ok(source.includes('const output = join(root, "dist", "neox-shield")'));
+  assert.ok(source.includes('const output = join(root, "dist", "neox")'));
   assert.ok(source.includes('manifest.json'));
   assert.ok(source.includes('security/blocklist-manager.js'));
   assert.ok(source.includes("manifest-referenced file"));
