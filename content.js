@@ -907,3 +907,34 @@ observer.observe(document.body, {
     attributes: true,
     attributeFilter: ["class", "style", "hidden"]
 });
+
+
+/**
+ * Extension-page bridge for the existing local AI Sentinel scanner.
+ * The result stays in the extension messaging channel; it is not persisted.
+ */
+if (typeof chrome !== "undefined" && chrome.runtime?.onMessage) {
+    chrome.runtime.onMessage.addListener((message, sender, sendResponse) => {
+        if (sender.id !== chrome.runtime.id || message?.type !== "NEOX_SCAN_PAGE") {
+            return false;
+        }
+
+        try {
+            const findings = scanForHiddenText().slice(0, 20).map((finding) => ({
+                tag: finding.tag,
+                timestamp: finding.timestamp,
+                hiddenRisk: finding.hiddenRisk,
+                instructionRisk: finding.instructionRisk,
+                unicodeRisk: finding.unicodeRisk,
+                overallRisk: finding.overallRisk,
+                reasons: Array.isArray(finding.reasons) ? finding.reasons.slice(0, 5) : []
+            }));
+
+            sendResponse({ ok: true, findings });
+        } catch (error) {
+            console.error("NeoX AI Sentinel page scan failed:", error);
+            sendResponse({ ok: false, error: "The local page scan could not complete." });
+        }
+        return false;
+    });
+}
