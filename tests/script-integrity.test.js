@@ -20,7 +20,9 @@ test("all browser-facing JavaScript and security modules parse", () => {
     "security/url-analyzer.js",
     "security/download-classifier.js",
     "security/domain-blocklist.js",
+    "security/public-suffix-rules.js",
     "security/blocklist-manager.js",
+    "security/trusted-origins.js",
     "security/scam-analyzer.js"
   ]) {
     assert.doesNotThrow(() => checkSyntax(path), path + " must parse");
@@ -96,4 +98,25 @@ test("CI is configured to release from main, not a standalone product branch", (
   assert.ok(workflow.includes("pull_request:"));
   assert.ok(!workflow.includes("neox/2.0-foundation"));
   assert.ok(workflow.includes("NeoX-2.0.0"));
+});
+
+test("release package includes transitive policy data and legal notices", () => {
+  const build = read("scripts/build.mjs");
+  assert.ok(build.includes('"security/public-suffix-rules.js"'));
+  assert.ok(build.includes('"security/trusted-origins.js"'));
+  assert.ok(build.includes('"LICENSES/MPL-2.0.txt"'));
+  assert.ok(build.includes('"THIRD_PARTY_NOTICES.md"'));
+  assert.ok(read("security/domain-blocklist.js").includes('./public-suffix-rules.js'));
+});
+
+test("security UI and scanner hardening invariants remain present", () => {
+  const content = read("content.js");
+  assert.ok(content.includes('attachShadow({ mode: "closed" })'));
+  assert.ok(content.includes('pointerEvents: "none"'));
+  assert.ok(content.includes('pointerEvents: "auto"'));
+  assert.ok(content.includes("uiHostGuard"));
+  assert.ok(!/(?:localStorage|sessionStorage)\\.(?:getItem|setItem|removeItem)/.test(content));
+  assert.ok(content.includes("MAX_SCAN_ELEMENTS = 6000"));
+  assert.ok(content.includes("MAX_TEXT_PER_ELEMENT = 8192"));
+  assert.ok(content.includes("MAX_ANCESTOR_DEPTH = 100"));
 });
