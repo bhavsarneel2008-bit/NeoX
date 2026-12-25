@@ -5,7 +5,8 @@
   "type": "module",
   "description": "NeoX browser security extension foundation",
   "scripts": {
-    "test": "node --test"
+    "test": "node --test",
+    "build": "node scripts/build.mjs"
   },
   "engines": {
     "node": ">=20"
