@@ -46,3 +46,31 @@ test("background state response uses the reconciled list", () => {
   assert.ok(source.includes("blockedDomains: reconciledDomains"));
   assert.ok(!source.includes("reconcileBlockedDomains"));
 });
+
+test("background runtime helpers are defined before they are used", () => {
+  const source = read("background.js");
+  assert.ok(source.includes("async function appendEvent("));
+  assert.ok(source.includes("async function updateDangerBadge("));
+  assert.ok(source.indexOf("async function appendEvent(") < source.indexOf("async function addBlockedDomain("));
+  assert.ok(source.indexOf("async function updateDangerBadge(") < source.indexOf("async function handleDangerousDownload("));
+});
+
+test("user preferences are validated and enforced", () => {
+  const background = read("background.js");
+  const content = read("content.js");
+  assert.ok(background.includes('case "NEOX_UPDATE_SETTINGS"'));
+  assert.ok(background.includes("localUrlAnalysis"));
+  assert.ok(background.includes("downloadAlerts"));
+  assert.ok(background.includes("pageScanEnabled"));
+  assert.ok(content.includes('stored.neoXSettings?.pageScanEnabled === false'));
+  assert.ok(content.includes('message?.type !== "NEOX_SCAN_PAGE"'));
+});
+
+test("build script packages only runtime files", () => {
+  const source = read("scripts/build.mjs");
+  assert.ok(source.includes('const output = join(root, "dist", "neox-shield")'));
+  assert.ok(source.includes('manifest.json'));
+  assert.ok(source.includes('security/blocklist-manager.js'));
+  assert.ok(source.includes("manifest-referenced file"));
+  assert.ok(source.includes("Development-only files"));
+});
