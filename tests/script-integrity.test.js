@@ -2,30 +2,28 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import { readFileSync, existsSync } from "node:fs";
 import { resolve } from "node:path";
+import { execFileSync } from "node:child_process";
 
 const root = process.cwd();
 const read = (path) => readFileSync(resolve(root, path), "utf8");
 
-function parseClassicScript(path) {
-  const source = read(path);
-  assert.doesNotThrow(() => new Function(source), path + " must parse as JavaScript");
+function checkSyntax(path) {
+  execFileSync(process.execPath, ["--check", resolve(root, path)], { stdio: "pipe" });
 }
 
-function parseModuleWithoutExecution(path) {
-  let source = read(path);
-  source = source.replace(/^import\\s+.*?from\\s+["'][^"']+["'];?\\s*$/gm, "");
-  source = source.replace(/^export\\s+(?=(?:function|const|class)\\b)/gm, "");
-  assert.doesNotThrow(() => new Function(source), path + " must parse as JavaScript");
-}
-
-test("all browser-facing JavaScript parses", () => {
-  parseClassicScript("popup.js");
-  parseClassicScript("content.js");
-  parseClassicScript("security/scam-analyzer.js");
-  parseModuleWithoutExecution("background.js");
-  parseModuleWithoutExecution("security/url-analyzer.js");
-  parseModuleWithoutExecution("security/download-classifier.js");
-  parseModuleWithoutExecution("security/domain-blocklist.js");
+test("all browser-facing JavaScript and security modules parse", () => {
+  for (const path of [
+    "popup.js",
+    "content.js",
+    "background.js",
+    "security/url-analyzer.js",
+    "security/download-classifier.js",
+    "security/domain-blocklist.js",
+    "security/blocklist-manager.js",
+    "security/scam-analyzer.js"
+  ]) {
+    assert.doesNotThrow(() => checkSyntax(path), path + " must parse");
+  }
 });
 
 test("background module dependencies exist", () => {
@@ -37,4 +35,11 @@ test("background module dependencies exist", () => {
     assert.ok(modulePath.startsWith("./"), "Only local modules are expected");
     assert.ok(existsSync(resolve(root, modulePath)), "Missing background dependency: " + modulePath);
   }
+});
+
+test("background state response uses the reconciled list", () => {
+  const source = read("background.js");
+  assert.match(source, /const reconciledDomains = await blocklistManager\\.reconcile\\(\\)/);
+  assert.match(source, /blockedDomains:\\s*reconciledDomains/);
+  assert.doesNotMatch(source, /reconcileBlockedDomains/);
 });
