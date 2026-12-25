@@ -32,3 +32,15 @@ jobs:
           node -e "const fs=require('fs'); const m=JSON.parse(fs.readFileSync('manifest.json','utf8')); if(m.manifest_version!==3) throw new Error('Manifest V3 required'); for(const f of m.background ? [m.background.service_worker, ...m.content_scripts.flatMap(x=>x.js), m.action.default_popup] : []) if(!fs.existsSync(f)) throw new Error('Missing extension file: '+f); console.log('Manifest and entry points are present');"
       - name: Run detection-core tests
         run: npm test
+
+  windows-companion:
+    runs-on: windows-latest
+    steps:
+      - name: Check out repository
+        uses: actions/checkout@v4
+      - name: Set up .NET 8
+        uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: "8.0.x"
+      - name: Build NeoX Sentinel
+        run: dotnet build windows/NeoX.Sentinel/NeoX.Sentinel.csproj --configuration Release
