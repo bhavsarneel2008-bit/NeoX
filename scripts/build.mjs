@@ -3,7 +3,7 @@ import { dirname, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 
 const root = resolve(dirname(fileURLToPath(import.meta.url)), "..");
-const output = join(root, "dist", "neox-shield");
+const output = join(root, "dist", "neox");
 
 const runtimeFiles = [
   "manifest.json",
@@ -78,6 +78,6 @@ if (forbidden.length) {
   throw new Error("Development-only files entered the release package: " + forbidden.join(", "));
 }
 
-console.log("NeoX extension package built at dist/neox-shield");
+console.log("NeoX extension package built at dist/neox");
 console.log("Manifest version: " + packagedManifest.version);
 console.log("Packaged files: " + packageFiles.size);
