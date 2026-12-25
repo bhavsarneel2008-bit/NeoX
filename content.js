@@ -368,9 +368,9 @@ function scanForScamSignals() {
     const findings = [];
     const pageText = (document.body?.innerText || "").slice(0, 30000);
 
-    const urgencyPattern = /\\b(urgent|immediately|within\\s+\\d+\\s+(minutes?|hours?)|account\\s+(suspended|locked|disabled)|final\\s+notice|act\\s+now)\\b/i;
-    const credentialPattern = /\\b(verify\\s+(your\\s+)?(account|identity|password)|confirm\\s+(your\\s+)?(password|credentials)|login\\s+to\\s+avoid|update\\s+your\\s+bank)\\b/i;
-    const paymentPattern = /\\b(pay\\s+(a\\s+)?(fee|deposit|tax)|claim\\s+(your\\s+)?prize|guaranteed\\s+(returns?|profit)|double\\s+your\\s+money|urgent\\s+payment)\\b/i;
+    const urgencyPattern = /\b(urgent|immediately|within\s+\\d+\s+(minutes?|hours?)|account\s+(suspended|locked|disabled)|final\s+notice|act\s+now)\b/i;
+    const credentialPattern = /\b(verify\s+(your\s+)?(account|identity|password)|confirm\s+(your\s+)?(password|credentials)|login\s+to\s+avoid|update\s+your\s+bank)\b/i;
+    const paymentPattern = /\b(pay\s+(a\s+)?(fee|deposit|tax)|claim\s+(your\s+)?prize|guaranteed\s+(returns?|profit)|double\s+your\s+money|urgent\s+payment)\b/i;
 
     const urgency = urgencyPattern.test(pageText);
     const credentialPressure = credentialPattern.test(pageText);
