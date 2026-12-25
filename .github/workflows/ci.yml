@@ -13,7 +13,7 @@ permissions:
   contents: read
 
 jobs:
-  test:
+  test-and-package:
     runs-on: ubuntu-latest
     steps:
       - name: Check out repository
@@ -22,5 +22,14 @@ jobs:
         uses: actions/setup-node@v4
         with:
           node-version: 20
-      - name: Run tests
+      - name: Run automated tests
         run: npm test
+      - name: Build clean Chrome extension package
+        run: npm run build
+      - name: Upload installable NeoX Shield package
+        uses: actions/upload-artifact@v4
+        with:
+          name: NeoX-Shield-2.0.0
+          path: dist/neox-shield/
+          if-no-files-found: error
+          retention-days: 14
