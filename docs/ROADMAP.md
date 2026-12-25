@@ -19,7 +19,7 @@ This document distinguishes implemented code from planned work. A checked item s
 | Local URL heuristic analysis | Implemented and unit-tested; Chrome behavior verification pending | `security/url-analyzer.js` |
 | User-managed domain blocking | Implemented and manager-tested; Chrome behavior verification pending | `security/blocklist-manager.js` |
 | Chrome download danger-state history | Implemented and classifier-tested; Chrome event verification pending | `security/download-classifier.js` and `background.js` |
-| NeoX Shield popup and options page | Implemented, scripts CI-checked; Chrome UI verification pending | `popup.html/css/js`, `options.html/css/js` |
+| NeoX popup and options page | Implemented, scripts CI-checked; Chrome UI verification pending | `popup.html/css/js`, `options.html/css/js` |
 | Bounded local event history and settings | Implemented, API behavior runtime verification pending | Chrome local storage |
 | Architecture documentation | Implemented | `docs/ARCHITECTURE.md` |
 | Threat model | Implemented | `docs/THREAT_MODEL.md` |
