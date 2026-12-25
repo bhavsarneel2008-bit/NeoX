@@ -315,24 +315,71 @@ function analyzeHiddenText(el) {
     };
 }
 
+function collectElementsIncludingOpenShadowRoots(root, limit = 6000) {
+    const collected = [];
+    const visitedRoots = new Set();
+
+    function visit(currentRoot) {
+        if (!currentRoot || visitedRoots.has(currentRoot) || collected.length >= limit) return;
+        visitedRoots.add(currentRoot);
+
+        let elements = [];
+        try {
+            elements = currentRoot.querySelectorAll ? currentRoot.querySelectorAll("*") : [];
+        } catch {
+            return;
+        }
+
+        for (const element of elements) {
+            if (collected.length >= limit) break;
+            collected.push(element);
+            if (element.shadowRoot) visit(element.shadowRoot);
+        }
+    }
+
+    visit(root);
+    return collected;
+}
+
 function scanForHiddenText() {
     const findings = [];
-    document.querySelectorAll("body *").forEach(el => {
-        if (isInsidePanel(el)) return;
-        if (["SCRIPT", "STYLE", "NOSCRIPT", "TEMPLATE"].includes(el.tagName)) return;
-        if (!hasDirectText(el)) return;
+    const seen = new Set();
+    const scanRoot = document.body || document.documentElement;
+    if (!scanRoot) return findings;
+
+    for (const el of collectElementsIncludingOpenShadowRoots(scanRoot)) {
+        if (isInsidePanel(el)) continue;
+        if (["SCRIPT", "STYLE", "NOSCRIPT", "TEMPLATE"].includes(el.tagName)) continue;
+        if (!hasDirectText(el)) continue;
 
         const finding = analyzeHiddenText(el);
-        if (!finding) return;
+        if (!finding) continue;
 
-        const duplicate = findings.some(existing =>
-            existing.text === finding.text &&
-            existing.reasons.join("|") === finding.reasons.join("|")
-        );
-
-        if (!duplicate) findings.push(finding);
-    });
+        const key = finding.text + "|" + finding.reasons.join("|");
+        if (seen.has(key)) continue;
+        seen.add(key);
+        findings.push(finding);
+        if (findings.length >= 50) break;
+    }
     return findings;
+}
+
+function scanForScamSignals() {
+    const analyzer = globalThis.NeoXScamAnalyzer;
+    if (!analyzer || typeof analyzer.analyzeScamSignals !== "function") {
+        return [];
+    }
+
+    const forms = Array.from(document.forms || []).slice(0, 100).map((form) => ({
+        passwordFieldCount: form.querySelectorAll('input[type="password"]').length,
+        pageUrl: window.location.href,
+        actionUrl: form.getAttribute("action") || window.location.href
+    }));
+
+    return analyzer.analyzeScamSignals({
+        visibleText: document.body?.innerText || "",
+        forms
+    });
 }
 
 function addText(parent, tag, text, styles = {}) {
@@ -907,3 +954,59 @@ observer.observe(document.body, {
     attributes: true,
     attributeFilter: ["class", "style", "hidden"]
 });
+
+
+/**
+ * Extension-page bridge for the existing local AI Sentinel scanner.
+ * The result stays in the extension messaging channel; it is not persisted.
+ */
+if (typeof chrome !== "undefined" && chrome.runtime?.onMessage) {
+    chrome.runtime.onMessage.addListener((message, sender, sendResponse) => {
+        if (
+            sender.id !== chrome.runtime.id ||
+            !sender.url?.startsWith("chrome-extension://" + chrome.runtime.id + "/") ||
+            message?.type !== "NEOX_SCAN_PAGE"
+        ) {
+            return false;
+        }
+
+        chrome.storage.local.get(["neoXSettings"], (stored) => {
+            if (chrome.runtime.lastError) {
+                sendResponse({ ok: false, error: "NeoX could not read its local scan settings." });
+                return;
+            }
+
+            if (stored.neoXSettings?.pageScanEnabled === false) {
+                sendResponse({ ok: false, error: "Manual AI Sentinel scans are disabled in NeoX Settings." });
+                return;
+            }
+
+            try {
+                const hiddenFindings = scanForHiddenText().slice(0, 20).map((finding) => ({
+                    tag: finding.tag,
+                    hiddenRisk: finding.hiddenRisk,
+                    instructionRisk: finding.instructionRisk,
+                    unicodeRisk: finding.unicodeRisk,
+                    overallRisk: finding.overallRisk,
+                    reasons: Array.isArray(finding.reasons) ? finding.reasons.slice(0, 5) : [],
+                    category: "ai-sentinel"
+                }));
+                const scamFindings = scanForScamSignals().slice(0, 10).map((finding) => ({
+                    id: finding.id,
+                    title: finding.title,
+                    detail: finding.detail,
+                    severity: finding.severity,
+                    source: finding.source,
+                    category: "scamshield"
+                }));
+
+                sendResponse({ ok: true, findings: [...hiddenFindings, ...scamFindings].slice(0, 25) });
+            } catch (error) {
+                console.error("NeoX AI Sentinel page scan failed:", error);
+                sendResponse({ ok: false, error: "The local page scan could not complete." });
+            }
+        });
+
+        return true;
+    });
+}

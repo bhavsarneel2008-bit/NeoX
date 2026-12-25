@@ -1,0 +1,3 @@
+# Generated browser extension package
+dist/
+node_modules/

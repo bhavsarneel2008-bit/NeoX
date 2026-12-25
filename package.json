@@ -1,0 +1,14 @@
+{
+  "name": "neox",
+  "private": true,
+  "version": "2.0.0",
+  "type": "module",
+  "description": "NeoX — integrated local-first browser security extension",
+  "scripts": {
+    "test": "node --test",
+    "build": "node scripts/build.mjs"
+  },
+  "engines": {
+    "node": ">=20"
+  }
+}

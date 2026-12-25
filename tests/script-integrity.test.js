@@ -1,0 +1,99 @@
+import test from "node:test";
+import assert from "node:assert/strict";
+import { readFileSync, existsSync } from "node:fs";
+import { resolve } from "node:path";
+import { execFileSync } from "node:child_process";
+
+const root = process.cwd();
+const read = (path) => readFileSync(resolve(root, path), "utf8");
+
+function checkSyntax(path) {
+  execFileSync(process.execPath, ["--check", resolve(root, path)], { stdio: "pipe" });
+}
+
+test("all browser-facing JavaScript and security modules parse", () => {
+  for (const path of [
+    "popup.js",
+    "options.js",
+    "content.js",
+    "background.js",
+    "security/url-analyzer.js",
+    "security/download-classifier.js",
+    "security/domain-blocklist.js",
+    "security/blocklist-manager.js",
+    "security/scam-analyzer.js"
+  ]) {
+    assert.doesNotThrow(() => checkSyntax(path), path + " must parse");
+  }
+});
+
+test("background module dependencies exist", () => {
+  const source = read("background.js");
+  const imports = [
+    "./security/url-analyzer.js",
+    "./security/download-classifier.js",
+    "./security/blocklist-manager.js"
+  ];
+  for (const modulePath of imports) {
+    assert.ok(source.includes('from "' + modulePath + '"'), "Missing import: " + modulePath);
+    assert.ok(existsSync(resolve(root, modulePath)), "Missing background dependency: " + modulePath);
+  }
+});
+
+test("background state response uses the reconciled list", () => {
+  const source = read("background.js");
+  assert.ok(source.includes("const reconciledDomains = await blocklistManager.reconcile();"));
+  assert.ok(source.includes("blockedDomains: reconciledDomains"));
+  assert.ok(!source.includes("reconcileBlockedDomains"));
+});
+
+test("background runtime helpers are defined before they are used", () => {
+  const source = read("background.js");
+  assert.ok(source.includes("async function appendEvent("));
+  assert.ok(source.includes("async function updateDangerBadge("));
+  assert.ok(source.indexOf("async function appendEvent(") < source.indexOf("async function addBlockedDomain("));
+  assert.ok(source.indexOf("async function updateDangerBadge(") < source.indexOf("async function handleDangerousDownload("));
+});
+
+test("user preferences are validated and enforced", () => {
+  const background = read("background.js");
+  const content = read("content.js");
+  assert.ok(background.includes('case "NEOX_UPDATE_SETTINGS"'));
+  assert.ok(background.includes("localUrlAnalysis"));
+  assert.ok(background.includes("downloadAlerts"));
+  assert.ok(background.includes("pageScanEnabled"));
+  assert.ok(content.includes('stored.neoXSettings?.pageScanEnabled === false'));
+  assert.ok(content.includes('message?.type !== "NEOX_SCAN_PAGE"'));
+});
+
+test("build script packages only runtime files", () => {
+  const source = read("scripts/build.mjs");
+  assert.ok(source.includes('const output = join(root, "dist", "neox")'));
+  assert.ok(source.includes('manifest.json'));
+  assert.ok(source.includes('security/blocklist-manager.js'));
+  assert.ok(source.includes("manifest-referenced file"));
+  assert.ok(source.includes("Development-only files"));
+});
+
+test("NeoX branding is unified across the extension and package", () => {
+  const manifest = JSON.parse(read("manifest.json"));
+  const pkg = JSON.parse(read("package.json"));
+  const popup = read("popup.html");
+  const options = read("options.html");
+  const build = read("scripts/build.mjs");
+  assert.equal(manifest.name, "NeoX");
+  assert.equal(pkg.name, "neox");
+  assert.ok(popup.includes("<title>NeoX</title>"));
+  assert.ok(options.includes("<title>NeoX Settings</title>"));
+  assert.ok(build.includes('join(root, "dist", "neox")'));
+  assert.ok(!popup.includes("NeoX Shield"));
+  assert.ok(!options.includes("NeoX Shield"));
+});
+
+test("CI is configured to release from main, not a standalone product branch", () => {
+  const workflow = read(".github/workflows/ci.yml");
+  assert.ok(workflow.includes("      - main"));
+  assert.ok(workflow.includes("pull_request:"));
+  assert.ok(!workflow.includes("neox/2.0-foundation"));
+  assert.ok(workflow.includes("NeoX-2.0.0"));
+});

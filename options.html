@@ -1,0 +1,68 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>NeoX Settings</title>
+  <link rel="stylesheet" href="options.css">
+</head>
+<body>
+  <main class="shell">
+    <header class="header">
+      <a class="brand" href="popup.html" aria-label="NeoX home">
+        <span class="mark">N</span>
+        <span><strong>NeoX <em>SECURITY</em></strong><small>Security preferences</small></span>
+      </a>
+      <span class="version">NEOX 2.0</span>
+    </header>
+
+    <section class="intro">
+      <p class="eyebrow">PREFERENCES</p>
+      <h1>Control your protection.</h1>
+      <p>Choose which local NeoX browser features are active. Changes are stored in this browser profile.</p>
+    </section>
+
+    <section class="settings-card" aria-labelledby="browser-heading">
+      <div class="section-head">
+        <div><p class="eyebrow">BROWSER PROTECTION</p><h2 id="browser-heading">Detection modules</h2></div>
+        <span class="local-tag">LOCAL SETTINGS</span>
+      </div>
+
+      <label class="setting-row">
+        <span class="setting-copy">
+          <strong>Local URL analysis</strong>
+          <small>Evaluate the active website address for basic anomalies such as HTTP, punycode, IP hosts, embedded credentials and known brand-like labels. This is not live reputation checking.</small>
+        </span>
+        <input id="localUrlAnalysis" type="checkbox" role="switch">
+      </label>
+
+      <label class="setting-row">
+        <span class="setting-copy">
+          <strong>Download danger alerts</strong>
+          <small>Record Chrome's own download danger classifications in NeoX's local event history. NeoX does not scan file contents in this version.</small>
+        </span>
+        <input id="downloadAlerts" type="checkbox" role="switch">
+      </label>
+
+      <label class="setting-row">
+        <span class="setting-copy">
+          <strong>Manual AI Sentinel page scan</strong>
+          <small>Allow the popup's user-triggered scan for hidden prompt-injection and local scam indicators. The existing on-page scanner behavior remains unchanged.</small>
+        </span>
+        <input id="pageScanEnabled" type="checkbox" role="switch">
+      </label>
+    </section>
+
+    <section class="privacy-note">
+      <div class="shield">i</div>
+      <div>
+        <strong>Privacy by design</strong>
+        <p>These modules run locally. This settings page does not configure a threat-intelligence provider, upload browsing content or collect passwords.</p>
+      </div>
+    </section>
+
+    <p id="status" class="status" role="status" aria-live="polite">Loading settings…</p>
+  </main>
+  <script src="options.js"></script>
+</body>
+</html>
