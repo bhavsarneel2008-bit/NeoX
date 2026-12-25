@@ -17,11 +17,11 @@ internal static class Program
         {
             while (true)
             {
-                Span<byte> header = stackalloc byte[4];
+                byte[] header = new byte[4];
                 int first = input.ReadByte();
                 if (first < 0) break;
                 header[0] = (byte)first;
-                input.ReadExactly(header[1..]);
+                input.ReadExactly(header, 1, 3);
 
                 int length = BinaryPrimitives.ReadInt32LittleEndian(header);
                 if (length <= 0 || length > MaximumMessageBytes)
@@ -259,6 +259,7 @@ Start-MpScan -ScanType CustomScan -ScanPath $scanPath -ErrorAction Stop
     private static string SafeError(string message)
     {
         string value = string.IsNullOrWhiteSpace(message) ? "The operation failed." : message;
-        return value.Replace(Environment.NewLine, " ").Trim()[..Math.Min(value.Length, 500)];
+        string sanitized = value.Replace(Environment.NewLine, " ").Trim();
+        return sanitized[..Math.Min(sanitized.Length, 500)];
     }
 }

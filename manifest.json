@@ -3,13 +3,14 @@
   "name": "NeoX Security",
   "short_name": "NeoX",
   "version": "2.0.0",
-  "description": "Privacy-conscious browser security with phishing, scam, download and AI prompt-injection signals.",
+  "description": "Local-first browser security with optional Windows security companion.",
   "minimum_chrome_version": "120",
   "permissions": [
     "storage",
     "downloads",
     "declarativeNetRequest",
-    "activeTab"
+    "activeTab",
+    "nativeMessaging"
   ],
   "background": {
     "service_worker": "service-worker.js"
@@ -20,8 +21,13 @@
   },
   "content_scripts": [
     {
-      "matches": ["<all_urls>"],
-      "js": ["security-core.js", "content.js"],
+      "matches": [
+        "<all_urls>"
+      ],
+      "js": [
+        "security-core.js",
+        "content.js"
+      ],
       "run_at": "document_idle",
       "all_frames": false
     }

@@ -21,6 +21,63 @@ chrome.runtime.onInstalled.addListener(async () => {
   });
 });
 
+
+function isExtensionUiSender(sender) {
+  return Boolean(sender && sender.id === chrome.runtime.id &&
+    typeof sender.url === "string" &&
+    sender.url.startsWith("chrome-extension://" + chrome.runtime.id + "/") &&
+    !sender.tab);
+}
+
+function requestNativeHost(method, fields = {}) {
+  return new Promise((resolve, reject) => {
+    let port;
+    let settled = false;
+    const timer = setTimeout(() => {
+      if (settled) return;
+      settled = true;
+      try { if (port) port.disconnect(); } catch (_) {}
+      reject(new Error("NeoX Sentinel did not respond in time."));
+    }, 35000);
+
+    try {
+      port = chrome.runtime.connectNative("com.neox.sentinel");
+    } catch (_) {
+      clearTimeout(timer);
+      reject(new Error("NeoX Sentinel is not installed or registered for this extension."));
+      return;
+    }
+
+    port.onMessage.addListener(response => {
+      if (settled) return;
+      settled = true;
+      clearTimeout(timer);
+      if (response && response.ok) resolve(response.data);
+      else reject(new Error(response && response.error ? response.error : "NeoX Sentinel operation failed."));
+      try { port.disconnect(); } catch (_) {}
+    });
+
+    port.onDisconnect.addListener(() => {
+      if (settled) return;
+      settled = true;
+      clearTimeout(timer);
+      const reason = chrome.runtime.lastError && chrome.runtime.lastError.message;
+      reject(new Error(reason || "NeoX Sentinel disconnected before responding."));
+    });
+
+    try {
+      port.postMessage({ requestId: crypto.randomUUID(), method, ...fields });
+    } catch (_) {
+      if (!settled) {
+        settled = true;
+        clearTimeout(timer);
+        try { port.disconnect(); } catch (_) {}
+        reject(new Error("NeoX could not send the native request."));
+      }
+    }
+  });
+}
+
 function safeOrigin(rawUrl) {
   try {
     const url = new URL(rawUrl);
@@ -161,6 +218,24 @@ chrome.runtime.onMessage.addListener((message, sender, sendResponse) => {
         }
         case "NEOX_GET_DATA": {
           const data = await chrome.storage.local.get(STORAGE_KEYS);
+          sendResponse({ ok: true, data });
+          break;
+        }
+        case "NEOX_GET_WINDOWS_HEALTH": {
+          if (!isExtensionUiSender(sender)) throw new Error("Windows security operations can only be requested from NeoX extension pages.");
+          const data = await requestNativeHost("get_device_health");
+          sendResponse({ ok: true, data });
+          break;
+        }
+        case "NEOX_REQUEST_DEFENDER_SCAN": {
+          if (!isExtensionUiSender(sender)) throw new Error("Defender scans can only be requested from NeoX extension pages.");
+          const downloadId = Number(message.downloadId);
+          if (!Number.isInteger(downloadId) || downloadId < 0) throw new Error("Invalid download identifier.");
+          const matches = await chrome.downloads.search({ id: downloadId });
+          const item = matches[0];
+          if (!item || item.state !== "complete") throw new Error("The download must be complete before requesting a scan.");
+          if (!item.filename) throw new Error("Chrome did not provide a local download path.");
+          const data = await requestNativeHost("request_defender_scan", { path: item.filename });
           sendResponse({ ok: true, data });
           break;
         }

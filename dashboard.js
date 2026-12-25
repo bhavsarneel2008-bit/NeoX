@@ -5,6 +5,40 @@ async function request(type, payload = {}) {
   if (!response || !response.ok) throw new Error(response && response.error ? response.error : "NeoX request failed.");
   return response.data;
 }
+function renderWindowsHealth(health) {
+  const container = byId("windows-health");
+  container.replaceChildren();
+  container.className = "list";
+  const defender = health && health.defender ? health.defender : {};
+  const firewall = health && health.firewall;
+  const rows = [
+    ["Microsoft Defender", defender.available ? (defender.antivirusEnabled ? "Antivirus enabled" : "Antivirus disabled") : "Status unavailable"],
+    ["Real-time protection", defender.available ? (defender.realTimeProtectionEnabled ? "Enabled" : "Disabled") : "Unknown"],
+    ["Behavior monitoring", defender.available ? (defender.behaviorMonitorEnabled ? "Enabled" : "Disabled") : "Unknown"],
+    ["IOAV protection", defender.available ? (defender.ioavProtectionEnabled ? "Enabled" : "Disabled") : "Unknown"]
+  ];
+  if (Array.isArray(firewall)) {
+    firewall.forEach(profile => rows.push(["Firewall · " + profile.name, profile.enabled ? "Enabled" : "Disabled"]));
+  } else {
+    rows.push(["Windows Firewall", "Status unavailable"]);
+  }
+  rows.forEach(([label, value]) => {
+    const row = document.createElement("div");
+    row.className = "blocked";
+    const title = document.createElement("strong");
+    title.textContent = label;
+    const status = document.createElement("span");
+    status.className = "meta";
+    status.textContent = value;
+    row.append(title, status);
+    container.appendChild(row);
+  });
+  const meta = document.createElement("div");
+  meta.className = "meta";
+  meta.textContent = "Checked at " + new Date(health.checkedAt).toLocaleString() + ". Defender scan submission does not mean the scan has completed.";
+  container.appendChild(meta);
+}
+
 function renderReports(reports) {
   const container = byId("reports");
   container.replaceChildren();
@@ -69,6 +103,27 @@ function renderDownloads(downloads) {
       detail.textContent = finding.title + ": " + finding.evidence;
       card.appendChild(detail);
     });
+    const scanButton = document.createElement("button");
+    scanButton.className = "button secondary";
+    scanButton.textContent = "Request Defender scan";
+    scanButton.disabled = entry.state !== "complete";
+    scanButton.addEventListener("click", async () => {
+      scanButton.disabled = true;
+      scanButton.textContent = "Submitting…";
+      try {
+        const result = await request("NEOX_REQUEST_DEFENDER_SCAN", { downloadId: entry.id });
+        scanButton.textContent = "Scan request submitted";
+        const note = document.createElement("div");
+        note.className = "meta";
+        note.textContent = result.note || "Defender accepted the request; review Windows Security for completion and results.";
+        card.appendChild(note);
+      } catch (error) {
+        scanButton.disabled = false;
+        scanButton.textContent = "Retry Defender scan";
+        alert(error.message);
+      }
+    });
+    card.appendChild(scanButton);
     if (!(entry.findings || []).length) {
       const note = document.createElement("div");
       note.className = "meta";
@@ -120,6 +175,22 @@ async function loadData() {
   } catch (error) { console.error("NeoX dashboard data load failed:", error); }
 }
 byId("refresh-button").addEventListener("click", () => loadData());
+byId("windows-health-button").addEventListener("click", async () => {
+  const button = byId("windows-health-button");
+  button.disabled = true;
+  button.textContent = "Checking…";
+  try {
+    const health = await request("NEOX_GET_WINDOWS_HEALTH");
+    renderWindowsHealth(health);
+  } catch (error) {
+    const container = byId("windows-health");
+    container.className = "list empty";
+    container.textContent = error.message + " Install and register NeoX Sentinel using windows/Install-NeoXSentinel.ps1, then restart Chrome.";
+  } finally {
+    button.disabled = false;
+    button.textContent = "Check Windows security";
+  }
+});
 byId("block-form").addEventListener("submit", async event => {
   event.preventDefault();
   const domain = byId("domain-input").value.trim();
