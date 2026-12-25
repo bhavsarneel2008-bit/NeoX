@@ -1,52 +1,56 @@
-# NeoX 2.0 Foundation Architecture
+# NeoX 2.0 Architecture
 
-## Current implemented boundary
+## Product boundary
 
-This development branch adds a browser-side security foundation. It does not yet constitute a full antivirus product.
+NeoX is one Chrome Manifest V3 extension. Its original heuristic prompt-injection scanner remains the page-analysis foundation; URL indicators, initial ScamShield signals, user-controlled domain blocking, Chrome download danger alerts and preferences are integrated into the same extension.
 
-- Manifest V3 service worker coordinates extension messages and browser APIs.
-- Local URL analysis is a deterministic heuristic module with no network calls.
-- User-managed domain blocking is implemented with Chrome Declarative Net Request dynamic rules.
-- Download alerts record Chrome's own download danger classifications.
-- The original content script is retained as the AI Sentinel prototype.
-- The popup can request an on-device AI Sentinel scan and receives only a capped summary of finding categories and risk dimensions.
+This is not a full antivirus or endpoint protection product.
+
+## Components
+
+- `content.js`: existing AI Sentinel page scanner, mutation monitoring and on-page interface, with a capped popup scan bridge.
+- `security/scam-analyzer.js`: local visible-text and password-form pattern analysis.
+- `security/url-analyzer.js`: deterministic local URL anomaly checks.
+- `security/domain-blocklist.js`: normalized domain validation and Declarative Net Request rule helpers.
+- `security/blocklist-manager.js`: injected storage/DNR adapter, serialized updates, reconciliation and rollback paths.
+- `security/download-classifier.js`: cautious mapping of Chrome download danger states.
+- `background.js`: service worker, storage, blocklist manager, settings validation and download event handling.
+- `popup.html/css/js`: unified NeoX dashboard.
+- `options.html/css/js`: local user preferences.
 
 ## Data flow
 
-1. The popup reads the active tab URL using the temporary active-tab grant.
-2. The popup requests analysis from the extension service worker.
-3. The service worker calls the pure local URL analyzer.
-4. The popup displays the returned signals and limitations.
-5. A user may explicitly add a domain to the local blocklist.
-6. The service worker validates the domain and installs a dynamic network-blocking rule.
-7. Chrome download danger-state changes are recorded as local security events.
-8. The popup can message the content script in the active tab to run the existing local hidden-text scanner.
-9. The content script returns only a limited set of finding metadata; it does not return the full matched webpage text through this new bridge.
+1. The popup reads the active tab's URL using the active-tab grant.
+2. The service worker locally analyzes the URL if the user has enabled that setting.
+3. The user can explicitly add a domain to the DNR blocklist.
+4. The service worker serializes blocklist updates and reconciles saved entries with live rules.
+5. Chrome download danger states are recorded according to the user's local preference.
+6. The popup can request a manual AI Sentinel/ScamShield page scan.
+7. The content script returns capped finding metadata; the new bridge does not return matched page text.
+8. The Options page updates validated local settings through the service worker.
 
-## Storage
+## Local storage
 
-- `blockedDomains`: user-managed domains and their DNR rule IDs.
-- `securityEvents`: bounded local event history (maximum 50 records).
-- `unreadDownloadAlerts`: local count used for the extension badge.
-- `neoXSettings`: future-ready local settings object.
+- `blockedDomains`: normalized user-managed domains and their rule IDs.
+- `securityEvents`: bounded event history (maximum 50 records).
+- `unreadDownloadAlerts`: badge count.
+- `neoXSettings`: `localUrlAnalysis`, `downloadAlerts` and `pageScanEnabled`.
 
-No browsing history, full URLs, credentials, page contents or downloaded file contents are uploaded by this foundation.
+The new modules do not upload browsing history, full URLs, credentials, page text or downloaded file contents.
 
-## Deliberate limitations
+## Permissions
 
-- URL analysis is not threat-intelligence reputation checking.
-- No live phishing, malware or scam database is configured.
-- Download monitoring uses Chrome's danger classification; it does not scan file bytes.
-- No Windows native messaging host is included yet.
-- No system-wide antivirus, firewall enforcement, VPN or ransomware prevention is claimed.
-- The current prompt-injection scanner remains heuristic and requires independent false-positive/false-negative evaluation.
-- The legacy content script and its on-page UI need a separate security review.
-
-## Permission rationale
-
-- `storage`: local settings, user block rules and event history.
-- `activeTab`: inspect the URL of the tab when the user opens the popup.
+- `storage`: local settings, rules and event history.
+- `activeTab`: inspect the active tab URL while the popup is open.
 - `declarativeNetRequest`: install user-requested domain block rules.
-- `downloads`: observe Chrome's download danger-state events.
+- `downloads`: observe Chrome download danger states.
 
-The existing content script still matches all HTTP/HTTPS pages. This broad page access is needed for its current scanning behavior and should be reviewed before any public store release.
+The original AI Sentinel content script remains matched to HTTP and HTTPS pages. That page access is required for its existing behavior and needs review before public store release.
+
+## Limitations
+
+- Local URL scoring is not live reputation checking.
+- ScamShield uses heuristic pattern combinations and is not a verified scam classifier.
+- Chrome download states are not an independent NeoX file scan.
+- No Windows native messaging host, local antivirus scanner, firewall integration, VPN or ransomware protection is included.
+- Detector false-positive/false-negative rates have not been established on an independent dataset.
