@@ -40,10 +40,10 @@ const CLASSIFICATIONS = {
     message: "Chrome says the URL is not commonly downloaded and could be dangerous. This is not a malware confirmation."
   },
   accountCompromise: {
-    level: "malicious",
-    severity: "critical",
-    title: "Chrome reports an account-compromise risk",
-    message: "Chrome raised an account-compromise warning associated with this download. Do not bypass the warning."
+    level: "review",
+    severity: "high",
+    title: "Chrome raised an account-compromise warning",
+    message: "Chrome raised an account-compromise warning associated with this download. This is not a standalone malware verdict; do not bypass the browser warning."
   },
   deepScannedOpenedDangerous: {
     level: "malicious",
