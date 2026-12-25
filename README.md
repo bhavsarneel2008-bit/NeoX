@@ -1,73 +1,86 @@
-# NeoX 2.0
+# NeoX
 
-NeoX is evolving from a browser-side prompt-injection detector into a modular, local-first browser security platform, with a separately engineered Windows companion planned for later phases.
+NeoX is a single Chrome Manifest V3 security extension. The original heuristic prompt-injection scanner remains the core page-analysis engine; browser-security features are integrated into the same extension, settings, storage and popup.
 
-**Project:** NeoX 2.0  
-**Release branch:** `main`  
-**Extension format:** Chrome Manifest V3  
-**Current release status:** Development foundation — not a full antivirus product.
+**Product:** NeoX  
+**Manifest:** Chrome Manifest V3  
+**Version:** 2.0.0  
+**Primary branch:** `main`
 
-## What is implemented in this branch
+## Integrated capabilities
 
-### Existing AI Sentinel prototype
-The original content script is retained. It includes heuristic detection for hidden instruction-like text, suspicious invisible Unicode, dynamic DOM rescanning, an on-page warning interface, trusted-origin UI suppression and forensic report generation.
+### AI Sentinel — prompt-injection detection
+- Retains NeoX's existing hidden-text and instruction-pattern scanner.
+- Detects suspicious invisible Unicode and hidden DOM content.
+- Retains dynamic DOM monitoring and the original on-page warning/report experience.
+- Offers a manual scan from the NeoX popup and returns a capped metadata-only summary.
+- Uses heuristic findings; these are not proof that a page is malicious.
 
-The NeoX popup can now request an on-device page scan and display a limited summary of finding categories and heuristic scores. Page text is not copied into the popup event history.
-
-This scanner is heuristic and does not prove that a webpage is malicious. Its false-positive and false-negative rates have not yet been measured on an independent dataset.
-
-### NeoX browser security platform
-- Manifest V3 background service worker.
+### WebGuard — URL indicators
 - Local-only URL anomaly analysis.
-- Signals for embedded URL credentials, punycode hostnames, direct IP hosts, unencrypted HTTP, certain brand-like hostname patterns, deep subdomains and non-standard ports.
-- User-managed domain blocklist implemented with persistent Declarative Net Request dynamic rules.
-- Chrome download danger-state event logging, including initial and subsequent danger states.
-- Popup showing the active website's local URL assessment, AI Sentinel scan results, user-managed block rules and recent security events.
-- Bounded local event history.
-- Automated Node tests and a GitHub Actions workflow.
+- Checks embedded URL credentials, punycode, direct IP hosts, unencrypted HTTP, a small set of brand-like hostname labels, deep subdomains and non-standard ports.
+- Does not query live threat-intelligence or malware-reputation services.
+- A low heuristic score is not a safety guarantee.
+
+### ScamShield — initial scam indicators
+- Looks for combinations of urgency and credential/payment pressure in visible page text.
+- Reviews password-form destination patterns, including HTTP submission and cross-origin submission.
+- Signals are advisory and require broader false-positive/false-negative evaluation.
+
+### User-managed domain blocking
+- User-added domains are blocked using Chrome Declarative Net Request rules.
+- Add/remove operations are serialized.
+- Saved entries and live rules are reconciled at startup and when state is read.
+- Recovery paths attempt to roll back partial storage/rule updates.
+- Blocking is user-controlled; NeoX does not automatically block sites from heuristic URL scores.
+
+### Download danger alerts
+- Records Chrome's own download danger classifications.
+- Distinguishes malware-related browser verdicts from uncommon downloads and incomplete scans.
+- Does not independently scan downloaded file contents.
+
+### Unified NeoX interface and settings
+- One NeoX popup for URL indicators, AI Sentinel findings, blocked domains, download alerts and security events.
+- One NeoX Options page controls URL analysis, download alerts and manual page scans.
+- Settings and event history are stored locally in the extension profile.
 
 ## Important limitations
 
-This branch does **not** yet provide:
-- Live URL or domain reputation checks.
-- A confirmed phishing or malware database.
-- AI-based scam classification.
-- File-content antivirus scanning.
-- A Windows native companion.
-- Microsoft Defender scan orchestration.
-- System-wide firewall enforcement.
-- VPN functionality.
-- Ransomware prevention.
-- Parental controls.
-- Commercial-grade threat intelligence.
+NeoX 2.0 is a browser-security foundation, not a full antivirus or endpoint security suite. It does not yet include:
+- Live URL/domain reputation or a verified threat-intelligence feed.
+- Independent file-content malware scanning.
+- A Windows native companion or Microsoft Defender orchestration.
+- System-wide firewall enforcement, VPN or ransomware prevention.
+- Parental controls or commercial-grade endpoint detection and response.
 
-A low local URL score does not mean a website is safe. The analyzer is a small heuristic feature and must not be used as a substitute for browser warnings or an established antivirus product.
+Use Chrome's own warnings and established endpoint protection. Do not treat a low NeoX heuristic score as proof that a page or file is safe.
 
-Download events record Chrome's own danger classifications. NeoX does not independently scan the downloaded file contents.
+## Install NeoX from source
 
-## Install from source
-
-1. Download the `main` branch as a ZIP, or clone the NeoX repository.
+1. Download the repository's `main` branch as a ZIP, or clone the repository.
 2. Extract the ZIP completely.
 3. Open `chrome://extensions`.
 4. Enable **Developer mode**.
 5. Select **Load unpacked**.
-6. Select the NeoX repository's top-level folder — the folder that directly contains `manifest.json`.
-7. Pin NeoX from Chrome's Extensions menu and open its popup.
+6. Select the repository's top-level `NeoX` folder — the one containing `manifest.json`.
+7. Pin **NeoX** from Chrome's Extensions menu.
 
-Do not select a nested `files` folder unless that folder itself contains the extension's root `manifest.json`.
+Do not select a nested `files` folder or an empty parent directory.
 
-## Run all automated tests
+## Build a clean package
 
 Install Node.js 20 or later, open a terminal in the repository root, and run:
 
 ```powershell
 npm test
+npm run build
 ```
 
-GitHub Actions runs this test suite on pushes to `main`, and on pull requests targeting `main`.
+The clean extension folder is generated at `dist/neox`. It contains only extension runtime files, not backups, demos, docs or tests.
 
-## Project structure
+GitHub Actions runs tests and builds this package on pushes to `main` and on pull requests targeting `main`. The workflow uploads a `NeoX-2.0.0` package artifact.
+
+## Repository structure
 
 ```text
 NeoX/
@@ -77,33 +90,34 @@ NeoX/
 ├── popup.html
 ├── popup.css
 ├── popup.js
+├── options.html
+├── options.css
+├── options.js
 ├── security/
+│   ├── blocklist-manager.js
+│   ├── domain-blocklist.js
+│   ├── download-classifier.js
+│   ├── scam-analyzer.js
 │   └── url-analyzer.js
 ├── tests/
-│   ├── manifest.test.js
-│   └── url-analyzer.test.js
+├── scripts/
+│   └── build.mjs
 ├── docs/
-│   ├── ARCHITECTURE.md
-│   ├── ROADMAP.md
-│   └── THREAT_MODEL.md
-├── .github/workflows/ci.yml
-├── demo.html
-├── package.json
-└── README.md
+└── .github/workflows/ci.yml
 ```
 
-Legacy `*.backup*` files and demo fixtures are retained in the repository for now; they are not loaded by the new manifest.
+Legacy backup files and demo fixtures remain in the source repository for provenance and regression work; they are not included in the clean extension package and are not loaded by the manifest.
 
-## Security and privacy notes
+## Privacy and security notes
 
-- URL analysis runs locally and does not make network requests.
-- The active-tab URL is read when the user opens the popup.
-- User blocklist entries and event history are stored in extension-local storage.
-- Download event history records the source origin and file extension, not file contents.
-- The content script still runs on HTTP and HTTPS pages to preserve the existing AI Sentinel behavior. This broad page access requires further review before public distribution.
-- The AI Sentinel popup bridge returns only a capped summary of findings. The original content script itself still needs an independent security review.
-- No passwords, cookies, session tokens or page contents are intentionally transmitted by the new foundation.
+- URL analysis and ScamShield pattern analysis run locally.
+- The active-tab URL is read when the popup is open.
+- The popup scan bridge returns capped finding metadata rather than full matched page text.
+- User blocklist entries, settings and event history are stored in extension-local storage.
+- Download event records store the source origin and extension, not downloaded file bytes.
+- The content script still runs on HTTP and HTTPS pages for the original AI Sentinel behavior. Its broad page access needs independent review before public distribution.
+- No passwords, cookies or session tokens are intentionally collected by the new browser-security modules.
 
-## Roadmap
+## Development status
 
-See [docs/ROADMAP.md](docs/ROADMAP.md) for implementation status and remaining work.
+See [docs/ROADMAP.md](docs/ROADMAP.md), [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md) and [docs/THREAT_MODEL.md](docs/THREAT_MODEL.md). Browser runtime verification, broader detector evaluation and an independent security review remain release gates.
