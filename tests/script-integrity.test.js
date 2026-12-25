@@ -74,3 +74,26 @@ test("build script packages only runtime files", () => {
   assert.ok(source.includes("manifest-referenced file"));
   assert.ok(source.includes("Development-only files"));
 });
+
+test("NeoX branding is unified across the extension and package", () => {
+  const manifest = JSON.parse(read("manifest.json"));
+  const pkg = JSON.parse(read("package.json"));
+  const popup = read("popup.html");
+  const options = read("options.html");
+  const build = read("scripts/build.mjs");
+  assert.equal(manifest.name, "NeoX");
+  assert.equal(pkg.name, "neox");
+  assert.ok(popup.includes("<title>NeoX</title>"));
+  assert.ok(options.includes("<title>NeoX Settings</title>"));
+  assert.ok(build.includes('join(root, "dist", "neox")'));
+  assert.ok(!popup.includes("NeoX Shield"));
+  assert.ok(!options.includes("NeoX Shield"));
+});
+
+test("CI is configured to release from main, not a standalone product branch", () => {
+  const workflow = read(".github/workflows/ci.yml");
+  assert.ok(workflow.includes("      - main"));
+  assert.ok(workflow.includes("pull_request:"));
+  assert.ok(!workflow.includes("neox/2.0-foundation"));
+  assert.ok(workflow.includes("NeoX-2.0.0"));
+});
