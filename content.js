@@ -11,6 +11,37 @@ const MIN_SCAN_INTERVAL_MS = 750;
 const MAX_SCAN_ELEMENTS = 6000;
 const MAX_TEXT_PER_ELEMENT = 8192;
 const MAX_ANCESTOR_DEPTH = 100;
+const UI_HOST_ATTRIBUTE = "data-neox-ui-host";
+let uiHost = null;
+let uiRoot = null;
+
+function getUIRoot() {
+    if (!uiRoot) {
+        uiHost = document.createElement("div");
+        uiHost.setAttribute(UI_HOST_ATTRIBUTE, "");
+        Object.assign(uiHost.style, {
+            position: "fixed",
+            inset: "0",
+            zIndex: "2147483647",
+            pointerEvents: "none",
+            margin: "0",
+            padding: "0",
+            border: "0"
+        });
+        uiRoot = uiHost.attachShadow({ mode: "closed" });
+        const reset = document.createElement("style");
+        reset.textContent = ":host { all: initial; } *, *::before, *::after { box-sizing: border-box; }";
+        uiRoot.appendChild(reset);
+        (document.documentElement || document.body).appendChild(uiHost);
+    } else if (!uiHost.isConnected) {
+        (document.documentElement || document.body).appendChild(uiHost);
+    }
+    return uiRoot;
+}
+
+function getUIElement(id) {
+    return getUIRoot().querySelector("#" + id);
+}
 
 function safePageStorageGet(storageName, key) {
     try {
@@ -73,9 +104,9 @@ if (typeof chrome !== "undefined" && chrome.storage && chrome.storage.local) {
 }
 
 function hideAllUI() {
-    const badge = document.getElementById(MINI_BADGE_ID);
+    const badge = getUIElement(MINI_BADGE_ID);
     if (badge) badge.style.display = "none";
-    const panel = document.getElementById(PANEL_ID);
+    const panel = getUIElement(PANEL_ID);
     if (panel) panel.style.display = "none";
 }
 
@@ -85,7 +116,7 @@ function updateMiniBadge(findings, isError = false) {
         return;
     }
     const count = findings.length;
-    let badge = document.getElementById(MINI_BADGE_ID);
+    let badge = getUIElement(MINI_BADGE_ID);
 
     const highestRisk = count > 0 ? Math.max(...findings.map(f => f.overallRisk)) : 0;
     
@@ -223,7 +254,7 @@ function updateMiniBadge(findings, isError = false) {
                 console.error("NeoX failed to open panel", err);
             }
         });
-        document.body.appendChild(badge);
+        getUIRoot().appendChild(badge);
     }
     
     // Apply styles or error state
@@ -237,7 +268,7 @@ function updateMiniBadge(findings, isError = false) {
         badge.title = count === 0 ? "NeoX: No findings" : "NeoX Security Widget";
     }
 
-    const countEl = document.getElementById("canarytrap-badge-count");
+    const countEl = getUIElement("canarytrap-badge-count");
     if (countEl) {
         if (isError) {
             countEl.textContent = "!";
@@ -248,7 +279,7 @@ function updateMiniBadge(findings, isError = false) {
         }
     }
     
-    const panel = document.getElementById(PANEL_ID);
+    const panel = getUIElement(PANEL_ID);
     const isPanelOpen = panel && panel.style.display === "flex";
 
     if (isPanelDismissed || isError || (count === 0 && !isPanelOpen)) {
@@ -457,7 +488,7 @@ function showWarningPanel(findings) {
         return;
     }
 
-    let panel = document.getElementById(PANEL_ID);
+    let panel = getUIElement(PANEL_ID);
     const findingsSignature = findings.map(f => f.text + f.overallRisk).join('|');
 
     if (panel && panel.dataset.findingsSignature === findingsSignature) {
@@ -527,7 +558,7 @@ function showWarningPanel(findings) {
             flexDirection: "column",
             overflow: "hidden"
         });
-        document.body.appendChild(panel);
+        getUIRoot().appendChild(panel);
     }
 
     panel.style.width = isPanelMaximized ? "calc(100vw - 40px)" : "360px";
@@ -947,7 +978,7 @@ function runScanner() {
         scannerError = true;
     }
 
-    const panel = document.getElementById(PANEL_ID);
+    const panel = getUIElement(PANEL_ID);
 
     if (scannerError) {
         if (panel) panel.style.display = "none";
@@ -980,8 +1011,13 @@ function scheduleScan() {
 
 function isInsidePanel(node) {
     const el = node.nodeType === Node.ELEMENT_NODE ? node : node.parentElement;
+    if (!el) return false;
+    if (uiHost && (el === uiHost || uiHost.contains(el))) return true;
     return Boolean(
-        el && (el.id === PANEL_ID || el.closest("#" + PANEL_ID) || el.id === MINI_BADGE_ID || el.closest("#" + MINI_BADGE_ID))
+        el.id === PANEL_ID ||
+        el.id === MINI_BADGE_ID ||
+        el.closest?.("#" + PANEL_ID) ||
+        el.closest?.("#" + MINI_BADGE_ID)
     );
 }
 
@@ -1003,6 +1039,15 @@ observer.observe(document.body || document.documentElement, {
     attributes: true,
     attributeFilter: ["class", "style", "hidden"]
 });
+
+// Reattach the closed UI host if a page removes it. The page cannot reach the
+// closed shadow tree, but it can still remove the host element itself.
+const uiHostGuard = new MutationObserver(() => {
+    if (uiHost && !uiHost.isConnected) {
+        (document.documentElement || document.body).appendChild(uiHost);
+    }
+});
+uiHostGuard.observe(document.documentElement, { childList: true, subtree: true });
 
 
 /**
