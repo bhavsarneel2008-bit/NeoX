@@ -50,25 +50,10 @@ let previousFindingCount = 0;
 // Dismissal is session-memory-only; webpage storage cannot suppress NeoX UI.
 let isVisitDismissed = false;
 
-function normalizeTrustedOrigins(value) {
-    if (!Array.isArray(value)) return [];
-    const normalized = [];
-    const seen = new Set();
-    for (const candidate of value.slice(0, 500)) {
-        if (typeof candidate !== "string" || candidate.length > 2048) continue;
-        try {
-            const parsed = new URL(candidate);
-            if (!["http:", "https:"].includes(parsed.protocol)) continue;
-            if (parsed.username || parsed.password || parsed.origin !== candidate) continue;
-            if (seen.has(parsed.origin)) continue;
-            seen.add(parsed.origin);
-            normalized.push(parsed.origin);
-        } catch {
-            // Corrupt or stale trust entries are ignored.
-        }
-    }
-    return normalized;
-}
+const trustUtils = globalThis.NeoXTrustUtils;
+const normalizeTrustedOrigins = (value) =>
+    trustUtils?.normalizeTrustedOrigins(value) || [];
+
 
 let isOriginTrusted = false;
 if (typeof chrome !== "undefined" && chrome.storage && chrome.storage.local) {
@@ -681,25 +666,24 @@ function showWarningPanel(findings) {
     btnTrust.title = "Trust this website";
     btnTrust.innerHTML = `<svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="#22c55e" stroke-width="2"><path d="M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10z"></path><path d="M9 12l2 2 4-4"></path></svg>`;
     btnTrust.addEventListener("click", () => {
-        if (typeof chrome === "undefined" || !chrome.storage?.local) return;
+        if (typeof chrome === "undefined" || !chrome.storage?.local || !trustUtils) return;
         chrome.storage.local.get(["trusted_origins"], (result) => {
             if (chrome.runtime.lastError) {
                 console.warn("NeoX could not read trusted websites:", chrome.runtime.lastError.message);
                 return;
             }
-            const list = normalizeTrustedOrigins(result.trusted_origins);
-            if (list.includes(window.location.origin)) {
+            const added = trustUtils.addTrustedOrigin(result.trusted_origins, window.location.origin);
+            if (!added.ok) {
+                btnTrust.disabled = true;
+                btnTrust.title = added.error;
+                return;
+            }
+            if (!added.changed) {
                 isOriginTrusted = true;
                 hideAllUI();
                 return;
             }
-            if (list.length >= 500) {
-                btnTrust.disabled = true;
-                btnTrust.title = "Trusted website list is full (500 maximum)";
-                return;
-            }
-            list.push(window.location.origin);
-            chrome.storage.local.set({ trusted_origins: list }, () => {
+            chrome.storage.local.set({ trusted_origins: added.origins }, () => {
                 if (chrome.runtime.lastError) {
                     console.warn("NeoX could not save trusted website:", chrome.runtime.lastError.message);
                     return;
@@ -964,7 +948,9 @@ function showWarningPanel(findings) {
                         btnRemove.textContent = "Remove";
                         Object.assign(btnRemove.style, { background: "#4c1726", color: "#fb7185", border: "none", borderRadius: "3px", padding: "3px 6px", cursor: "pointer", fontSize: "10px" });
                         btnRemove.addEventListener("click", () => {
-                            const newList = normalizeTrustedOrigins(list).filter(o => o !== origin);
+                            const newList = trustUtils
+                                ? trustUtils.removeTrustedOrigin(list, origin)
+                                : normalizeTrustedOrigins(list).filter(o => o !== origin);
                             chrome.storage.local.set({ trusted_origins: newList }, () => {
                                 if (chrome.runtime.lastError) {
                                     console.warn("NeoX could not update trusted websites:", chrome.runtime.lastError.message);
