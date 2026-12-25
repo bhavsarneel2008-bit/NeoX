@@ -1,5 +1,6 @@
 import { analyzeUrl } from "./security/url-analyzer.js";
 import { classifyDownloadDanger } from "./security/download-classifier.js";
+import { normalizeDomain, chooseRuleId, isNeoXRuleId, buildBlockRule, MAX_BLOCKED_DOMAINS } from "./security/domain-blocklist.js";
 
 const MAX_EVENTS = 50;
 const DYNAMIC_RULE_ID_MIN = 50000;
@@ -23,55 +24,98 @@ async function ensureDefaults() {
   if (Object.keys(defaults).length) await chrome.storage.local.set(defaults);
 }
 
-function normalizeDomain(input) {
-  if (typeof input !== "string" || input.trim().length === 0 || input.length > 260) {
-    throw new Error("Enter a valid domain name.");
-  }
+let blocklistQueue = Promise.resolve();
 
-  let candidate = input.trim().toLowerCase();
-  if (candidate.includes("://")) {
-    let parsed;
-    try {
-      parsed = new URL(candidate);
-    } catch {
-      throw new Error("The website address is not valid.");
-    }
-    if (parsed.username || parsed.password || parsed.search || parsed.hash || parsed.pathname !== "/") {
-      throw new Error("Enter only a domain, without a path, query, or credentials.");
-    }
-    candidate = parsed.hostname;
-  }
-
-  candidate = candidate.replace(/\.$/, "");
-  if (candidate.startsWith("www.")) candidate = candidate.slice(4);
-
-  if (
-    candidate.length > 253 ||
-    candidate.length < 4 ||
-    !candidate.includes(".") ||
-    candidate.startsWith("[") ||
-    /^\d{1,3}(\.\d{1,3}){3}$/.test(candidate)
-  ) {
-    throw new Error("Enter a public domain name, not an IP address or local hostname.");
-  }
-
-  const labels = candidate.split(".");
-  const valid = labels.every((label) =>
-    label.length >= 1 &&
-    label.length <= 63 &&
-    /^[a-z0-9](?:[a-z0-9-]*[a-z0-9])?$/.test(label)
-  );
-  if (!valid) throw new Error("The domain contains invalid characters.");
-  return candidate;
+function serializeBlocklist(operation) {
+  const next = blocklistQueue.then(operation);
+  blocklistQueue = next.catch(() => {});
+  return next;
 }
 
-function hashDomain(domain) {
-  let hash = 2166136261;
-  for (let index = 0; index < domain.length; index += 1) {
-    hash ^= domain.charCodeAt(index);
-    hash = Math.imul(hash, 16777619);
+async function reconcileBlockedDomains() {
+  const stored = await chrome.storage.local.get(["blockedDomains"]);
+  const rawEntries = Array.isArray(stored.blockedDomains) ? stored.blockedDomains : [];
+  const existingRules = await chrome.declarativeNetRequest.getDynamicRules();
+  const rulesById = new Map(existingRules.map((rule) => [rule.id, rule]));
+  const usedIds = new Set(existingRules.map((rule) => rule.id));
+
+  const normalizedEntries = [];
+  const seenDomains = new Set();
+  for (const entry of rawEntries.slice(0, MAX_BLOCKED_DOMAINS)) {
+    try {
+      const domain = normalizeDomain(entry?.domain);
+      if (seenDomains.has(domain)) continue;
+      seenDomains.add(domain);
+
+      const priorRule = Number.isInteger(entry?.ruleId) ? rulesById.get(entry.ruleId) : null;
+      const priorMatches = Boolean(
+        priorRule &&
+        priorRule.action?.type === "block" &&
+        priorRule.condition?.urlFilter === "||" + domain + "^"
+      );
+
+      const ruleId = priorMatches
+        ? entry.ruleId
+        : chooseRuleId(domain, usedIds);
+
+      usedIds.add(ruleId);
+      normalizedEntries.push({
+        domain,
+        ruleId,
+        addedAt: typeof entry?.addedAt === "string" ? entry.addedAt : new Date().toISOString()
+      });
+    } catch (error) {
+      console.warn("NeoX skipped an invalid stored blocklist entry:", error);
+    }
   }
-  return DYNAMIC_RULE_ID_MIN + ((hash >>> 0) % DYNAMIC_RULE_ID_RANGE);
+
+  const desiredRuleIds = new Set(normalizedEntries.map((entry) => entry.ruleId));
+  const managedRules = existingRules.filter((rule) => isNeoXRuleId(rule.id));
+  const removeRuleIds = managedRules
+    .filter((rule) => !desiredRuleIds.has(rule.id))
+    .map((rule) => rule.id);
+
+  const addRules = normalizedEntries
+    .filter((entry) => {
+      const rule = rulesById.get(entry.ruleId);
+      return !rule ||
+        rule.action?.type !== "block" ||
+        rule.condition?.urlFilter !== "||" + entry.domain + "^";
+    })
+    .map((entry) => buildBlockRule(entry.domain, entry.ruleId));
+
+  const oldManagedRules = managedRules;
+  const oldEntries = rawEntries;
+  let rulesChanged = false;
+
+  if (removeRuleIds.length || addRules.length) {
+    await chrome.declarativeNetRequest.updateDynamicRules({
+      removeRuleIds,
+      addRules
+    });
+    rulesChanged = true;
+  }
+
+  try {
+    const entriesChanged = JSON.stringify(oldEntries) !== JSON.stringify(normalizedEntries);
+    if (entriesChanged) {
+      await chrome.storage.local.set({ blockedDomains: normalizedEntries });
+    }
+  } catch (error) {
+    if (rulesChanged) {
+      try {
+        await chrome.declarativeNetRequest.updateDynamicRules({
+          removeRuleIds: addRules.map((rule) => rule.id),
+          addRules: oldManagedRules
+        });
+      } catch (rollbackError) {
+        console.error("NeoX blocklist reconciliation rollback failed:", rollbackError);
+      }
+    }
+    throw error;
+  }
+
+  return normalizedEntries;
 }
 
 async function appendEvent(event) {
@@ -91,68 +135,98 @@ async function updateDangerBadge(count) {
 }
 
 async function addBlockedDomain(input) {
-  const domain = normalizeDomain(input);
-  const stored = await chrome.storage.local.get(["blockedDomains"]);
-  const blockedDomains = Array.isArray(stored.blockedDomains) ? stored.blockedDomains : [];
+  return serializeBlocklist(async () => {
+    const domain = normalizeDomain(input);
+    const stored = await chrome.storage.local.get(["blockedDomains"]);
+    const blockedDomains = Array.isArray(stored.blockedDomains) ? stored.blockedDomains : [];
 
-  if (blockedDomains.some((entry) => entry.domain === domain)) {
-    return { ok: true, message: domain + " is already blocked.", blockedDomains };
-  }
+    if (blockedDomains.some((entry) => entry.domain === domain)) {
+      return { ok: true, message: domain + " is already blocked.", blockedDomains };
+    }
+    if (blockedDomains.length >= MAX_BLOCKED_DOMAINS) {
+      throw new Error("NeoX has reached its local blocklist limit of " + MAX_BLOCKED_DOMAINS + " domains.");
+    }
 
-  const existingRules = await chrome.declarativeNetRequest.getDynamicRules();
-  const usedIds = new Set(existingRules.map((rule) => rule.id));
-  let ruleId = hashDomain(domain);
-  let attempts = 0;
+    const existingRules = await chrome.declarativeNetRequest.getDynamicRules();
+    const usedIds = new Set(existingRules.map((rule) => rule.id));
+    const ruleId = chooseRuleId(domain, usedIds);
+    const rule = buildBlockRule(domain, ruleId);
 
-  while (usedIds.has(ruleId) && attempts < DYNAMIC_RULE_ID_RANGE) {
-    ruleId = DYNAMIC_RULE_ID_MIN + ((ruleId - DYNAMIC_RULE_ID_MIN + 1) % DYNAMIC_RULE_ID_RANGE);
-    attempts += 1;
-  }
-  if (attempts >= DYNAMIC_RULE_ID_RANGE) throw new Error("No available NeoX blocking rule IDs remain.");
+    await chrome.declarativeNetRequest.updateDynamicRules({ addRules: [rule] });
 
-  const rule = {
-    id: ruleId,
-    priority: 1,
-    action: { type: "block" },
-    condition: { urlFilter: "||" + domain + "^" }
-  };
+    const updated = [
+      ...blockedDomains,
+      { domain, ruleId, addedAt: new Date().toISOString() }
+    ];
 
-  await chrome.declarativeNetRequest.updateDynamicRules({ addRules: [rule] });
+    try {
+      await chrome.storage.local.set({ blockedDomains: updated });
+    } catch (error) {
+      try {
+        await chrome.declarativeNetRequest.updateDynamicRules({ removeRuleIds: [ruleId] });
+      } catch (rollbackError) {
+        console.error("NeoX could not roll back a new block rule:", rollbackError);
+      }
+      throw error;
+    }
 
-  const updated = [
-    ...blockedDomains,
-    { domain, ruleId, addedAt: new Date().toISOString() }
-  ];
-  await chrome.storage.local.set({ blockedDomains: updated });
-  await appendEvent({
-    category: "domain-blocked",
-    severity: "info",
-    domain,
-    message: "User added " + domain + " to the local blocklist."
+    try {
+      await appendEvent({
+        category: "domain-blocked",
+        severity: "info",
+        domain,
+        message: "User added " + domain + " to the local blocklist."
+      });
+    } catch (error) {
+      console.warn("NeoX blocked the domain but could not append the event:", error);
+    }
+    return { ok: true, message: domain + " is now blocked by NeoX.", blockedDomains: updated };
   });
-  return { ok: true, message: domain + " is now blocked by NeoX.", blockedDomains: updated };
 }
 
 async function removeBlockedDomain(input) {
-  const domain = normalizeDomain(input);
-  const stored = await chrome.storage.local.get(["blockedDomains"]);
-  const blockedDomains = Array.isArray(stored.blockedDomains) ? stored.blockedDomains : [];
-  const entry = blockedDomains.find((item) => item.domain === domain);
+  return serializeBlocklist(async () => {
+    const domain = normalizeDomain(input);
+    const stored = await chrome.storage.local.get(["blockedDomains"]);
+    const blockedDomains = Array.isArray(stored.blockedDomains) ? stored.blockedDomains : [];
+    const entry = blockedDomains.find((item) => item.domain === domain);
 
-  if (!entry) {
-    return { ok: true, message: domain + " was not in the NeoX blocklist.", blockedDomains };
-  }
+    if (!entry) {
+      return { ok: true, message: domain + " was not in the NeoX blocklist.", blockedDomains };
+    }
 
-  await chrome.declarativeNetRequest.updateDynamicRules({ removeRuleIds: [entry.ruleId] });
-  const updated = blockedDomains.filter((item) => item.domain !== domain);
-  await chrome.storage.local.set({ blockedDomains: updated });
-  await appendEvent({
-    category: "domain-unblocked",
-    severity: "info",
-    domain,
-    message: "User removed " + domain + " from the local blocklist."
+    const currentRules = await chrome.declarativeNetRequest.getDynamicRules();
+    const previousRule = currentRules.find((rule) => rule.id === entry.ruleId);
+    if (previousRule) {
+      await chrome.declarativeNetRequest.updateDynamicRules({ removeRuleIds: [entry.ruleId] });
+    }
+
+    const updated = blockedDomains.filter((item) => item.domain !== domain);
+    try {
+      await chrome.storage.local.set({ blockedDomains: updated });
+    } catch (error) {
+      if (previousRule) {
+        try {
+          await chrome.declarativeNetRequest.updateDynamicRules({ addRules: [previousRule] });
+        } catch (rollbackError) {
+          console.error("NeoX could not restore a removed block rule:", rollbackError);
+        }
+      }
+      throw error;
+    }
+
+    try {
+      await appendEvent({
+        category: "domain-unblocked",
+        severity: "info",
+        domain,
+        message: "User removed " + domain + " from the local blocklist."
+      });
+    } catch (error) {
+      console.warn("NeoX removed the domain but could not append the event:", error);
+    }
+    return { ok: true, message: domain + " was removed from the NeoX blocklist.", blockedDomains: updated };
   });
-  return { ok: true, message: domain + " was removed from the NeoX blocklist.", blockedDomains: updated };
 }
 
 async function handleDangerousDownload(downloadId, danger, createdItem = null) {
@@ -245,11 +319,15 @@ function enqueueDownloadEvent(downloadId, danger, item = null) {
 }
 
 chrome.runtime.onInstalled.addListener(() => {
-  void ensureDefaults();
+  void ensureDefaults()
+    .then(reconcileBlockedDomains)
+    .catch((error) => console.error("NeoX installation reconciliation failed:", error));
 });
 
 chrome.runtime.onStartup.addListener(() => {
-  void ensureDefaults();
+  void ensureDefaults()
+    .then(reconcileBlockedDomains)
+    .catch((error) => console.error("NeoX startup reconciliation failed:", error));
 });
 
 chrome.downloads.onCreated.addListener((item) => {
@@ -274,6 +352,7 @@ chrome.runtime.onMessage.addListener((message, sender, sendResponse) => {
     switch (message?.type) {
       case "NEOX_GET_STATE": {
         await ensureDefaults();
+        await reconcileBlockedDomains();
         const stored = await chrome.storage.local.get([
           "blockedDomains",
           "securityEvents",
