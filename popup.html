@@ -1,0 +1,89 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>NeoX Shield</title>
+  <link rel="stylesheet" href="popup.css">
+</head>
+<body>
+  <main class="app">
+    <header class="header">
+      <div class="brand">
+        <div class="brand-mark" aria-hidden="true">N</div>
+        <div>
+          <div class="brand-name">NeoX <span>SHIELD</span></div>
+          <div class="brand-subtitle">Browser security</div>
+        </div>
+      </div>
+      <button id="refreshButton" class="icon-button" type="button" aria-label="Refresh security status" title="Refresh">↻</button>
+    </header>
+
+    <section class="protection-card">
+      <div class="protection-top">
+        <div class="eyebrow">CURRENT WEBSITE</div>
+        <span id="statusPill" class="status-pill neutral">CHECKING</span>
+      </div>
+      <div id="siteName" class="site-name">Checking active tab…</div>
+      <div id="siteUrl" class="site-url">Local analysis only</div>
+      <div class="risk-row">
+        <div>
+          <div id="riskScore" class="risk-score">—</div>
+          <div class="risk-caption">Local risk score</div>
+        </div>
+        <div id="riskSummary" class="risk-summary">NeoX is evaluating the address.</div>
+      </div>
+      <div class="meter"><div id="riskMeter" class="meter-fill"></div></div>
+      <p class="disclaimer">A low score is not a safety guarantee. Live reputation checks are not configured.</p>
+      <button id="blockCurrentButton" class="secondary-button" type="button" disabled>Block this domain</button>
+    </section>
+
+    <section class="section">
+      <div class="section-heading">
+        <div>
+          <div class="eyebrow">LOCAL CONTROLS</div>
+          <h2>Blocked websites</h2>
+        </div>
+        <span id="blockedCount" class="count">0</span>
+      </div>
+      <form id="blockForm" class="block-form">
+        <label class="sr-only" for="domainInput">Domain to block</label>
+        <input id="domainInput" type="text" placeholder="example.com" maxlength="260" autocomplete="off" spellcheck="false">
+        <button type="submit" class="add-button">Add</button>
+      </form>
+      <p id="blockMessage" class="inline-message" role="status"></p>
+      <ul id="blockedList" class="item-list"></ul>
+    </section>
+
+    <section class="section">
+      <div class="section-heading">
+        <div>
+          <div class="eyebrow">BROWSER SIGNALS</div>
+          <h2>Recent download alerts</h2>
+        </div>
+        <span id="downloadCount" class="count">0</span>
+      </div>
+      <ul id="downloadList" class="item-list"></ul>
+      <p class="small-note">These alerts reflect Chrome's download danger classification. NeoX does not yet scan file contents.</p>
+    </section>
+
+    <section class="section events-section">
+      <div class="section-heading">
+        <div>
+          <div class="eyebrow">ACTIVITY</div>
+          <h2>Recent security events</h2>
+        </div>
+        <button id="clearEventsButton" class="text-button" type="button">Clear</button>
+      </div>
+      <ul id="eventsList" class="item-list"></ul>
+    </section>
+
+    <footer class="footer">
+      <span class="footer-dot"></span>
+      <span>NeoX local protection active</span>
+      <span class="version">v2.0 foundation</span>
+    </footer>
+  </main>
+  <script src="popup.js"></script>
+</body>
+</html>
