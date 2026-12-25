@@ -365,77 +365,20 @@ function scanForHiddenText() {
 }
 
 function scanForScamSignals() {
-    const findings = [];
-    const pageText = (document.body?.innerText || "").slice(0, 30000);
-
-    const urgencyPattern = /\b(urgent|immediately|within\s+\d+\s+(minutes?|hours?)|account\s+(suspended|locked|disabled)|final\s+notice|act\s+now)\b/i;
-    const credentialPattern = /\b(verify\s+(your\s+)?(account|identity|password)|confirm\s+(your\s+)?(password|credentials)|login\s+to\s+avoid|update\s+your\s+bank)\b/i;
-    const paymentPattern = /\b(pay\s+(a\s+)?(fee|deposit|tax)|claim\s+(your\s+)?prize|guaranteed\s+(returns?|profit)|double\s+your\s+money|urgent\s+payment)\b/i;
-
-    const urgency = urgencyPattern.test(pageText);
-    const credentialPressure = credentialPattern.test(pageText);
-    const paymentPressure = paymentPattern.test(pageText);
-
-    if (urgency && (credentialPressure || paymentPressure)) {
-        const matchedThemes = [
-            urgency ? "urgency or threat language" : null,
-            credentialPressure ? "account or credential request" : null,
-            paymentPressure ? "payment or financial inducement" : null
-        ].filter(Boolean);
-
-        findings.push({
-            id: "combined-social-engineering-language",
-            title: "Combination of social-engineering indicators",
-            detail: "The visible page text combines " + matchedThemes.join(" with ") + ". This is a weak contextual signal and may also occur on legitimate notices.",
-            severity: "medium",
-            source: "visible-page-text-patterns"
-        });
+    const analyzer = globalThis.NeoXScamAnalyzer;
+    if (!analyzer || typeof analyzer.analyzeScamSignals !== "function") {
+        return [];
     }
 
-    const forms = Array.from(document.forms || []).slice(0, 100);
-    for (const form of forms) {
-        if (isInsidePanel(form)) continue;
-        const passwordCount = form.querySelectorAll('input[type="password"]').length;
-        if (!passwordCount) continue;
+    const forms = Array.from(document.forms || []).slice(0, 100).map((form) => ({
+        passwordFieldCount: form.querySelectorAll('input[type="password"]').length,
+        pageUrl: window.location.href,
+        actionUrl: form.getAttribute("action") || window.location.href
+    }));
 
-        let actionUrl;
-        try {
-            actionUrl = new URL(form.getAttribute("action") || window.location.href, window.location.href);
-        } catch {
-            findings.push({
-                id: "invalid-credential-form-action",
-                title: "Credential form has an invalid destination",
-                detail: "A password form has an action URL that could not be safely parsed.",
-                severity: "high",
-                source: "form-structure"
-            });
-            continue;
-        }
-
-        if (window.location.protocol === "https:" && actionUrl.protocol === "http:") {
-            findings.push({
-                id: "insecure-credential-form-action",
-                title: "Password form submits over HTTP",
-                detail: "A password form appears to submit to an unencrypted HTTP destination.",
-                severity: "high",
-                source: "form-structure"
-            });
-        } else if (actionUrl.origin !== window.location.origin) {
-            findings.push({
-                id: "cross-origin-credential-form",
-                title: "Password form submits to another origin",
-                detail: "A password form submits to a different origin. This can be legitimate for identity providers, but the destination should be verified.",
-                severity: "medium",
-                source: "form-structure"
-            });
-        }
-    }
-
-    const seen = new Set();
-    return findings.filter((finding) => {
-        if (seen.has(finding.id)) return false;
-        seen.add(finding.id);
-        return true;
+    return analyzer.analyzeScamSignals({
+        visibleText: document.body?.innerText || "",
+        forms
     });
 }
 
