@@ -11,17 +11,19 @@ NeoX is evolving from a browser-side prompt-injection detector into a modular, l
 ### Existing AI Sentinel prototype
 The original content script is retained. It includes heuristic detection for hidden instruction-like text, suspicious invisible Unicode, dynamic DOM rescanning, an on-page warning interface, trusted-origin UI suppression and forensic report generation.
 
-This scanner is heuristic and does not prove that a webpage is malicious.
+The NeoX popup can now request an on-device page scan and display a limited summary of finding categories and heuristic scores. Page text is not copied into the popup event history.
+
+This scanner is heuristic and does not prove that a webpage is malicious. Its false-positive and false-negative rates have not yet been measured on an independent dataset.
 
 ### NeoX Shield foundation
 - Manifest V3 background service worker.
 - Local-only URL anomaly analysis.
 - Signals for embedded URL credentials, punycode hostnames, direct IP hosts, unencrypted HTTP, certain brand-like hostname patterns, deep subdomains and non-standard ports.
 - User-managed domain blocklist implemented with persistent Declarative Net Request dynamic rules.
-- Chrome download danger-state event logging.
-- Popup showing the active website's local URL assessment, user-managed block rules and recent security events.
+- Chrome download danger-state event logging, including initial and subsequent danger states.
+- Popup showing the active website's local URL assessment, AI Sentinel scan results, user-managed block rules and recent security events.
 - Bounded local event history.
-- Unit tests for the URL analyzer.
+- Automated Node tests and a GitHub Actions workflow.
 
 ## Important limitations
 
@@ -44,7 +46,7 @@ Download events record Chrome's own danger classifications. NeoX does not indepe
 
 ## Install from source
 
-1. Download the repository branch as a ZIP, or clone it.
+1. Download the `neox/2.0-foundation` branch as a ZIP, or clone that branch.
 2. Extract the ZIP completely.
 3. Open `chrome://extensions`.
 4. Enable **Developer mode**.
@@ -54,13 +56,15 @@ Download events record Chrome's own danger classifications. NeoX does not indepe
 
 Do not select a nested `files` folder unless that folder itself contains the extension's root `manifest.json`.
 
-## Run the analyzer tests
+## Run all automated tests
 
 Install Node.js 20 or later, open a terminal in the repository root, and run:
 
 ```powershell
 npm test
 ```
+
+GitHub Actions runs this test suite on pushes to `main` and `neox/2.0-foundation`, and on pull requests targeting `main`.
 
 ## Project structure
 
@@ -75,10 +79,13 @@ NeoX/
 ├── security/
 │   └── url-analyzer.js
 ├── tests/
+│   ├── manifest.test.js
 │   └── url-analyzer.test.js
 ├── docs/
 │   ├── ARCHITECTURE.md
+│   ├── ROADMAP.md
 │   └── THREAT_MODEL.md
+├── .github/workflows/ci.yml
 ├── demo.html
 ├── package.json
 └── README.md
@@ -93,6 +100,7 @@ Legacy `*.backup*` files and demo fixtures are retained in the repository for no
 - User blocklist entries and event history are stored in extension-local storage.
 - Download event history records the source origin and file extension, not file contents.
 - The content script still runs on HTTP and HTTPS pages to preserve the existing AI Sentinel behavior. This broad page access requires further review before public distribution.
+- The AI Sentinel popup bridge returns only a capped summary of findings. The original content script itself still needs an independent security review.
 - No passwords, cookies, session tokens or page contents are intentionally transmitted by the new foundation.
 
 ## Roadmap
