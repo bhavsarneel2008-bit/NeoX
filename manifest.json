@@ -23,7 +23,10 @@
         "http://*/*",
         "https://*/*"
       ],
-      "js": ["content.js"],
+      "js": [
+        "security/scam-analyzer.js",
+        "content.js"
+      ],
       "run_at": "document_idle"
     }
   ]
