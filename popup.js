@@ -1,6 +1,7 @@
 const byId = (id) => document.getElementById(id);
 let activeUrl = "";
 let currentDomain = "";
+let currentSettings = { localUrlAnalysis: true, downloadAlerts: true, pageScanEnabled: true };
 
 async function send(type, payload = {}) {
   return chrome.runtime.sendMessage({ type, ...payload });
@@ -36,6 +37,18 @@ function renderAnalysis(analysis) {
   const summary = byId("riskSummary");
   const meter = byId("riskMeter");
   const blockButton = byId("blockCurrentButton");
+
+  if (analysis?.status === "disabled") {
+    siteName.textContent = "URL analysis is turned off";
+    siteUrl.textContent = "Enable it in NeoX Settings to inspect this address.";
+    pill.textContent = "DISABLED";
+    pill.className = "status-pill neutral";
+    score.textContent = "—";
+    summary.textContent = analysis.summary;
+    meter.style.width = "0%";
+    blockButton.disabled = true;
+    return;
+  }
 
   if (!analysis || analysis.status !== "analyzed") {
     siteName.textContent = "Browser page unavailable";
@@ -118,6 +131,10 @@ function renderAiFindings(response) {
 
 async function scanAiPage(tabId) {
   const button = byId("scanPageButton");
+  if (currentSettings.pageScanEnabled === false) {
+    renderAiFindings({ ok: false, error: "Manual AI Sentinel scans are disabled in NeoX Settings." });
+    return;
+  }
   button.disabled = true;
   button.textContent = "Scanning locally…";
 
@@ -236,6 +253,15 @@ async function refresh() {
   else renderAnalysis(null);
 
   if (stateResponse?.ok) {
+    currentSettings = {
+      localUrlAnalysis: stateResponse.settings?.localUrlAnalysis !== false,
+      downloadAlerts: stateResponse.settings?.downloadAlerts !== false,
+      pageScanEnabled: stateResponse.settings?.pageScanEnabled !== false
+    };
+    byId("scanPageButton").disabled = currentSettings.pageScanEnabled === false;
+    byId("scanPageButton").title = currentSettings.pageScanEnabled === false
+      ? "Manual page scans are disabled in NeoX Settings"
+      : "Scan this page locally";
     renderBlocked(stateResponse.blockedDomains || []);
     renderEvents(stateResponse.securityEvents || []);
     if ((stateResponse.unreadDownloadAlerts || 0) > 0) {
@@ -246,6 +272,10 @@ async function refresh() {
   }
 }
 
+
+byId("settingsButton").addEventListener("click", () => {
+  void chrome.runtime.openOptionsPage();
+});
 
 byId("scanPageButton").addEventListener("click", async () => {
   const tabs = await chrome.tabs.query({ active: true, currentWindow: true });
