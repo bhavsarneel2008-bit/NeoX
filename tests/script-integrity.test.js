@@ -14,6 +14,7 @@ function checkSyntax(path) {
 test("all browser-facing JavaScript and security modules parse", () => {
   for (const path of [
     "popup.js",
+    "options.js",
     "content.js",
     "background.js",
     "security/url-analyzer.js",
