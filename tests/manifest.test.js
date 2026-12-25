@@ -33,3 +33,10 @@ test("content script scope is restricted to HTTP and HTTPS patterns", () => {
   assert.ok(matches.includes("https://*/*"));
   assert.ok(!matches.includes("<all_urls>"));
 });
+
+test("ScamShield analyzer loads before the page content script", () => {
+  const entry = manifest.content_scripts.find((item) => (item.js || []).includes("content.js"));
+  assert.ok(entry);
+  assert.ok(entry.js.indexOf("security/scam-analyzer.js") < entry.js.indexOf("content.js"));
+  assert.ok(existsSync(resolve(root, "security/scam-analyzer.js")));
+});
