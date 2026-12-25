@@ -154,15 +154,18 @@ async function removeBlockedDomain(input) {
   return { ok: true, message: domain + " was removed from the NeoX blocklist.", blockedDomains: updated };
 }
 
-async function handleDangerousDownload(downloadId, danger) {
-  const dangerousStates = new Set(["file", "url", "content", "uncommon", "host", "unwanted"]);
+async function handleDangerousDownload(downloadId, danger, createdItem = null) {
+  const dangerousStates = new Set(["file", "url", "content", "uncommon", "host", "unwanted", "accountCompromise", "blockedTooLarge", "blockedScanFailed", "deepScannedFailed", "deepScannedOpenedDangerous"]);
   if (!dangerousStates.has(danger)) return;
 
   let origin = "Unknown source";
   let extension = "unknown";
   try {
-    const matches = await chrome.downloads.search({ id: downloadId });
-    const item = matches[0];
+    let item = createdItem;
+    if (!item) {
+      const matches = await chrome.downloads.search({ id: downloadId });
+      item = matches[0];
+    }
     if (item) {
       const source = item.finalUrl || item.url;
       if (source) origin = new URL(source).origin;
@@ -172,6 +175,12 @@ async function handleDangerousDownload(downloadId, danger) {
     }
   } catch {
     // A failed metadata lookup must not be treated as a clean download.
+  }
+
+  const existing = await chrome.storage.local.get(["securityEvents"]);
+  const priorEvents = Array.isArray(existing.securityEvents) ? existing.securityEvents : [];
+  if (priorEvents.some((event) => event.category === "browser-download-warning" && event.downloadId === downloadId)) {
+    return;
   }
 
   const stored = await chrome.storage.local.get(["unreadDownloadAlerts"]);
@@ -196,6 +205,14 @@ chrome.runtime.onInstalled.addListener(() => {
 
 chrome.runtime.onStartup.addListener(() => {
   void ensureDefaults();
+});
+
+chrome.downloads.onCreated.addListener((item) => {
+  if (item && typeof item.danger === "string") {
+    void handleDangerousDownload(item.id, item.danger, item).catch((error) => {
+      console.error("NeoX could not record a new download warning:", error);
+    });
+  }
 });
 
 chrome.downloads.onChanged.addListener((delta) => {
