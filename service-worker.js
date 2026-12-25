@@ -182,6 +182,7 @@ chrome.downloads.onChanged.addListener(async delta => {
   const entry = { ...entries[index] };
   if (delta.state && delta.state.current) entry.state = delta.state.current;
   if (delta.danger && delta.danger.current) entry.danger = delta.danger.current;
+  entry.findings = CORE.analyzeDownload(entry.filename || "", entry.danger);
   entries[index] = entry;
   await chrome.storage.local.set({ downloadEvents: entries });
 });
@@ -195,6 +196,7 @@ chrome.runtime.onMessage.addListener((message, sender, sendResponse) => {
           sendResponse({ ok: true });
           break;
         case "NEOX_BLOCK_DOMAIN": {
+          if (!isExtensionUiSender(sender)) throw new Error("Domain blocking can only be changed from NeoX extension pages.");
           const domain = CORE.normalizeDomain(message.domain);
           if (!domain) throw new Error("Enter a valid hostname, such as example.com.");
           const current = await chrome.storage.local.get("blockedDomains");
@@ -208,6 +210,7 @@ chrome.runtime.onMessage.addListener((message, sender, sendResponse) => {
           break;
         }
         case "NEOX_UNBLOCK_DOMAIN": {
+          if (!isExtensionUiSender(sender)) throw new Error("Domain blocking can only be changed from NeoX extension pages.");
           const domain = CORE.normalizeDomain(message.domain);
           if (!domain) throw new Error("Invalid hostname.");
           const current = await chrome.storage.local.get("blockedDomains");
@@ -217,6 +220,7 @@ chrome.runtime.onMessage.addListener((message, sender, sendResponse) => {
           break;
         }
         case "NEOX_GET_DATA": {
+          if (!isExtensionUiSender(sender)) throw new Error("Stored security history can only be read from NeoX extension pages.");
           const data = await chrome.storage.local.get(STORAGE_KEYS);
           sendResponse({ ok: true, data });
           break;
@@ -240,10 +244,12 @@ chrome.runtime.onMessage.addListener((message, sender, sendResponse) => {
           break;
         }
         case "NEOX_OPEN_DASHBOARD":
+          if (!isExtensionUiSender(sender)) throw new Error("The dashboard can only be opened from NeoX extension pages.");
           await chrome.tabs.create({ url: chrome.runtime.getURL("dashboard.html") });
           sendResponse({ ok: true });
           break;
         case "NEOX_CLEAR_HISTORY":
+          if (!isExtensionUiSender(sender)) throw new Error("History can only be cleared from NeoX extension pages.");
           await chrome.storage.local.set({ siteReports: [], downloadEvents: [] });
           sendResponse({ ok: true });
           break;

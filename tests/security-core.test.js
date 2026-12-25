@@ -60,8 +60,23 @@ test("does not treat an unavailable browser danger classification as confirmed m
 });
 
 test("treats Chrome malware danger classifications as high risk", () => {
-  const findings = core.analyzeDownload("payload.exe", "url");
+  const findings = core.analyzeDownload("payload.exe", "dangerous");
   assert.equal(findings[0].severity, "high");
+});
+
+test("does not misclassify Chrome's neutral danger state as malware", () => {
+  const findings = core.analyzeDownload("notes.txt", "safe");
+  assert.equal(findings.length, 0);
+});
+
+test("does not treat the old nonstandard danger label as confirmed malware", () => {
+  const findings = core.analyzeDownload("notes.txt", "url");
+  assert.equal(findings.length, 0);
+});
+
+test("prioritizes urgent OTP disclosure over generic payment language", () => {
+  const findings = core.analyzeScamText("Act immediately and reply with your OTP to avoid account suspension.");
+  assert.equal(findings[0].category, "credential-pressure");
 });
 
 test("summarizes maximum score without averaging away the strongest signal", () => {

@@ -156,15 +156,15 @@
     const payment = /\\b(upi pin|gift card|crypto(?:currency)?|wire transfer|bank transfer|qr code|payment link|send money|transfer funds|one[- ]time password|otp)\\b/i.test(value);
     const credentialPressure = /\\b(share|send|reply with|enter|confirm|verify)\\b.{0,45}\\b(otp|one[- ]time password|pin|password|cvv)\\b/i.test(value);
 
-    if (urgency && payment) {
-      return [makeFinding("scam-pressure", "High-pressure payment language", "medium", 61, 0.52,
-        "The page combines urgency or threat language with a payment-related request. This is a caution signal, not proof of fraud.",
-        "Pause and verify the request through the organization's official website or phone number before sending money.")];
-    }
     if (urgency && credentialPressure) {
       return [makeFinding("credential-pressure", "Urgent request for authentication information", "high", 73, 0.64,
         "The page combines urgency with a request to share or enter an OTP, PIN, password or CVV. NeoX does not read any entered value.",
         "Do not share one-time passwords or PINs. Verify the destination independently.")];
+    }
+    if (urgency && payment) {
+      return [makeFinding("scam-pressure", "High-pressure payment language", "medium", 61, 0.52,
+        "The page combines urgency or threat language with a payment-related request. This is a caution signal, not proof of fraud.",
+        "Pause and verify the request through the organization's official website or phone number before sending money.")];
     }
     return [];
   }
@@ -177,7 +177,7 @@
     const browserDanger = String(danger || "").toLowerCase();
     const findings = [];
 
-    if (["file", "url", "content", "uncommon", "host", "unwanted"].includes(browserDanger)) {
+    if (["dangerous", "uncommon", "dangeroushost", "potentiallyunwanted", "uncommoncontent", "blockedpasswordprotected", "blockedtoolarge", "sensitivecontentwarning", "sensitivecontentblock"].includes(browserDanger)) {
       findings.push(makeFinding(
         "download", "Chrome marked this download as dangerous", "high", 88, 0.9,
         "Chrome download danger classification: " + browserDanger,
