@@ -73,29 +73,33 @@ let isPanelDismissed = false;
 let isPanelMaximized = false;
 let previousFindingCount = 0;
 
+// Dismissal is session-memory-only; webpage storage cannot suppress NeoX UI.
 let isVisitDismissed = false;
-if (safePageStorageGet("sessionStorage", "canarytrap_dismissed") === "true") {
-    const navEntry = performance.getEntriesByType("navigation")[0];
-    const isReload = navEntry && navEntry.type === "reload";
-    let isSameOriginNav = false;
-    if (document.referrer) {
+
+function normalizeTrustedOrigins(value) {
+    if (!Array.isArray(value)) return [];
+    const normalized = [];
+    const seen = new Set();
+    for (const candidate of value.slice(0, 500)) {
+        if (typeof candidate !== "string" || candidate.length > 2048) continue;
         try {
-            if (new URL(document.referrer).origin === window.location.origin) {
-                isSameOriginNav = true;
-            }
-        } catch(e) {}
+            const parsed = new URL(candidate);
+            if (!["http:", "https:"].includes(parsed.protocol)) continue;
+            if (parsed.username || parsed.password || parsed.origin !== candidate) continue;
+            if (seen.has(parsed.origin)) continue;
+            seen.add(parsed.origin);
+            normalized.push(parsed.origin);
+        } catch {
+            // Corrupt or stale trust entries are ignored.
+        }
     }
-    if (!isReload && !isSameOriginNav) {
-        safePageStorageRemove("sessionStorage", "canarytrap_dismissed");
-    } else {
-        isVisitDismissed = true;
-    }
+    return normalized;
 }
 
 let isOriginTrusted = false;
 if (typeof chrome !== "undefined" && chrome.storage && chrome.storage.local) {
     chrome.storage.local.get(["trusted_origins"], (result) => {
-        const list = result.trusted_origins || [];
+        const list = normalizeTrustedOrigins(result.trusted_origins);
         if (list.includes(window.location.origin)) {
             isOriginTrusted = true;
             hideAllUI();
@@ -137,8 +141,8 @@ function updateMiniBadge(findings, isError = false) {
         badge = document.createElement("button");
         badge.id = MINI_BADGE_ID;
         
-        let savedX = safePageStorageGet("localStorage", "canarytrap_widget_x");
-        let savedY = safePageStorageGet("localStorage", "canarytrap_widget_y");
+        let savedX = null;
+        let savedY = null;
         let startRight = "24px"; let startBottom = "24px";
         let startLeft = "auto"; let startTop = "auto";
         if (savedX !== null && savedY !== null) {
@@ -166,6 +170,7 @@ function updateMiniBadge(findings, isError = false) {
             alignItems: "center",
             justifyContent: "center",
             cursor: "pointer",
+            pointerEvents: "auto",
             zIndex: "2147483646",
             transition: "background 0.3s ease, box-shadow 0.3s ease",
             touchAction: "none"
@@ -235,8 +240,8 @@ function updateMiniBadge(findings, isError = false) {
             badge.releasePointerCapture(e.pointerId);
             if (isDragging) {
                 const rect = badge.getBoundingClientRect();
-                safePageStorageSet("localStorage", "canarytrap_widget_x", Math.round(rect.left));
-                safePageStorageSet("localStorage", "canarytrap_widget_y", Math.round(rect.top));
+                /* position remains in memory only */
+                /* position remains in memory only */
             }
         });
 
@@ -501,8 +506,8 @@ function showWarningPanel(findings) {
             panel.style.right = "auto";
             panel.style.bottom = "auto";
         } else {
-            let savedPX = safePageStorageGet("localStorage", "canarytrap_panel_x");
-            let savedPY = safePageStorageGet("localStorage", "canarytrap_panel_y");
+            let savedPX = null;
+            let savedPY = null;
             if (savedPX !== null && savedPY !== null) {
                 panel.style.left = savedPX + "px";
                 panel.style.top = savedPY + "px";
@@ -523,8 +528,8 @@ function showWarningPanel(findings) {
         panel = document.createElement("div");
         panel.id = PANEL_ID;
 
-        let savedPX = safePageStorageGet("localStorage", "canarytrap_panel_x");
-        let savedPY = safePageStorageGet("localStorage", "canarytrap_panel_y");
+        let savedPX = null;
+        let savedPY = null;
         let pRight = "20px"; let pBottom = "20px";
         let pLeft = "auto"; let pTop = "auto";
         if (savedPX !== null && savedPY !== null) {
@@ -552,6 +557,7 @@ function showWarningPanel(findings) {
             boxShadow: "0 12px 40px rgba(0,0,0,0.4)",
             fontFamily: "Arial, sans-serif",
             fontSize: "13px",
+            pointerEvents: "auto",
             zIndex: "2147483647",
             transition: "width 0.2s, height 0.2s",
             display: "flex",
@@ -572,8 +578,8 @@ function showWarningPanel(findings) {
         panel.style.right = "auto";
         panel.style.bottom = "auto";
     } else {
-        let savedPX = safePageStorageGet("localStorage", "canarytrap_panel_x");
-        let savedPY = safePageStorageGet("localStorage", "canarytrap_panel_y");
+        let savedPX = null;
+        let savedPY = null;
         if (savedPX !== null && savedPY !== null) {
             panel.style.left = savedPX + "px";
             panel.style.top = savedPY + "px";
@@ -654,8 +660,8 @@ function showWarningPanel(findings) {
         titleBar.releasePointerCapture(e.pointerId);
         if (isPanelDragging) {
             const rect = panel.getBoundingClientRect();
-            safePageStorageSet("localStorage", "canarytrap_panel_x", Math.round(rect.left));
-            safePageStorageSet("localStorage", "canarytrap_panel_y", Math.round(rect.top));
+            /* position remains in memory only */
+            /* position remains in memory only */
         }
     });
 
@@ -699,7 +705,7 @@ function showWarningPanel(findings) {
     btnDismissVisit.title = "Dismiss for this visit";
     btnDismissVisit.innerHTML = `<svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M17.94 17.94A10.07 10.07 0 0 1 12 20c-7 0-11-8-11-8a18.45 18.45 0 0 1 5.06-5.94M9.9 4.24A9.12 9.12 0 0 1 12 4c7 0 11 8 11 8a18.5 18.5 0 0 1-2.16 3.19m-6.72-1.07a3 3 0 1 1-4.24-4.24"></path><line x1="1" y1="1" x2="23" y2="23"></line></svg>`;
     btnDismissVisit.addEventListener("click", () => {
-        safePageStorageSet("sessionStorage", "canarytrap_dismissed", "true");
+        isVisitDismissed = true;
         isVisitDismissed = true;
         hideAllUI();
     });
@@ -936,7 +942,7 @@ function showWarningPanel(findings) {
     function renderTrustList() {
         if (typeof chrome !== "undefined" && chrome.storage && chrome.storage.local) {
             chrome.storage.local.get(["trusted_origins"], (result) => {
-                const list = result.trusted_origins || [];
+                const list = normalizeTrustedOrigins(result.trusted_origins);
                 trustList.replaceChildren();
                 if (list.length === 0) {
                     addText(trustList, "div", "No websites are currently trusted.", { color: "#cbd5e1", fontSize: "11px" });
