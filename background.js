@@ -30,6 +30,22 @@ async function ensureDefaults() {
   }
 }
 
+async function appendEvent(event) {
+  const stored = await chrome.storage.local.get(["securityEvents"]);
+  const events = Array.isArray(stored.securityEvents) ? stored.securityEvents : [];
+  events.unshift({
+    id: Date.now() + "-" + Math.random().toString(16).slice(2, 8),
+    timestamp: new Date().toISOString(),
+    ...event
+  });
+  await chrome.storage.local.set({ securityEvents: events.slice(0, MAX_EVENTS) });
+}
+
+async function updateDangerBadge(count) {
+  await chrome.action.setBadgeBackgroundColor({ color: "#c2410c" });
+  await chrome.action.setBadgeText({ text: count > 0 ? "!" : "" });
+}
+
 const blocklistManager = createBlocklistManager({
   storage: {
     get: (keys) => chrome.storage.local.get(keys),
