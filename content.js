@@ -6,12 +6,44 @@ console.log("NeoX: Heuristic scanner started.");
 const PANEL_ID = "canarytrap-warning-panel";
 const MINI_BADGE_ID = "canarytrap-mini-badge";
 let scanTimer = null;
+let lastScanAt = 0;
+const MIN_SCAN_INTERVAL_MS = 750;
+const MAX_SCAN_ELEMENTS = 6000;
+const MAX_TEXT_PER_ELEMENT = 8192;
+const MAX_ANCESTOR_DEPTH = 100;
+
+function safePageStorageGet(storageName, key) {
+    try {
+        return window[storageName].getItem(key);
+    } catch {
+        return null;
+    }
+}
+
+function safePageStorageSet(storageName, key, value) {
+    try {
+        window[storageName].setItem(key, String(value));
+        return true;
+    } catch {
+        return false;
+    }
+}
+
+function safePageStorageRemove(storageName, key) {
+    try {
+        window[storageName].removeItem(key);
+        return true;
+    } catch {
+        return false;
+    }
+}
+
 let isPanelDismissed = false;
 let isPanelMaximized = false;
 let previousFindingCount = 0;
 
 let isVisitDismissed = false;
-if (sessionStorage.getItem("canarytrap_dismissed") === "true") {
+if (safePageStorageGet("sessionStorage", "canarytrap_dismissed") === "true") {
     const navEntry = performance.getEntriesByType("navigation")[0];
     const isReload = navEntry && navEntry.type === "reload";
     let isSameOriginNav = false;
@@ -23,7 +55,7 @@ if (sessionStorage.getItem("canarytrap_dismissed") === "true") {
         } catch(e) {}
     }
     if (!isReload && !isSameOriginNav) {
-        sessionStorage.removeItem("canarytrap_dismissed");
+        safePageStorageRemove("sessionStorage", "canarytrap_dismissed");
     } else {
         isVisitDismissed = true;
     }
@@ -74,8 +106,8 @@ function updateMiniBadge(findings, isError = false) {
         badge = document.createElement("button");
         badge.id = MINI_BADGE_ID;
         
-        let savedX = localStorage.getItem("canarytrap_widget_x");
-        let savedY = localStorage.getItem("canarytrap_widget_y");
+        let savedX = safePageStorageGet("localStorage", "canarytrap_widget_x");
+        let savedY = safePageStorageGet("localStorage", "canarytrap_widget_y");
         let startRight = "24px"; let startBottom = "24px";
         let startLeft = "auto"; let startTop = "auto";
         if (savedX !== null && savedY !== null) {
@@ -172,8 +204,8 @@ function updateMiniBadge(findings, isError = false) {
             badge.releasePointerCapture(e.pointerId);
             if (isDragging) {
                 const rect = badge.getBoundingClientRect();
-                localStorage.setItem("canarytrap_widget_x", Math.round(rect.left));
-                localStorage.setItem("canarytrap_widget_y", Math.round(rect.top));
+                safePageStorageSet("localStorage", "canarytrap_widget_x", Math.round(rect.left));
+                safePageStorageSet("localStorage", "canarytrap_widget_y", Math.round(rect.top));
             }
         });
 
@@ -250,7 +282,9 @@ function getHiddenEvidence(el) {
     let current = el;
     let best = null;
 
-    while (current && current !== document.documentElement) {
+    let ancestorDepth = 0;
+    while (current && current !== document.documentElement && ancestorDepth < MAX_ANCESTOR_DEPTH) {
+        ancestorDepth += 1;
         const style = window.getComputedStyle(current);
         const rect = current.getBoundingClientRect();
 
@@ -283,7 +317,14 @@ function analyzeHiddenText(el) {
     const hidden = getHiddenEvidence(el);
     if (!hidden) return null;
 
-    const text = el.textContent.trim();
+    // Inspect only bounded direct text nodes. Nested elements are scanned
+    // independently, avoiding repeated concatenation of huge descendant trees.
+    const text = Array.from(el.childNodes)
+        .filter(node => node.nodeType === Node.TEXT_NODE)
+        .map(node => (node.nodeValue || "").slice(0, MAX_TEXT_PER_ELEMENT))
+        .join(" ")
+        .slice(0, MAX_TEXT_PER_ELEMENT)
+        .trim();
     if (!text) return null;
 
     const instructionMatches = INSTRUCTION_PATTERNS.some(pattern => pattern.test(text));
@@ -347,7 +388,7 @@ function scanForHiddenText() {
     const scanRoot = document.body || document.documentElement;
     if (!scanRoot) return findings;
 
-    for (const el of collectElementsIncludingOpenShadowRoots(scanRoot)) {
+    for (const el of collectElementsIncludingOpenShadowRoots(scanRoot, MAX_SCAN_ELEMENTS)) {
         if (isInsidePanel(el)) continue;
         if (["SCRIPT", "STYLE", "NOSCRIPT", "TEMPLATE"].includes(el.tagName)) continue;
         if (!hasDirectText(el)) continue;
@@ -429,8 +470,8 @@ function showWarningPanel(findings) {
             panel.style.right = "auto";
             panel.style.bottom = "auto";
         } else {
-            let savedPX = localStorage.getItem("canarytrap_panel_x");
-            let savedPY = localStorage.getItem("canarytrap_panel_y");
+            let savedPX = safePageStorageGet("localStorage", "canarytrap_panel_x");
+            let savedPY = safePageStorageGet("localStorage", "canarytrap_panel_y");
             if (savedPX !== null && savedPY !== null) {
                 panel.style.left = savedPX + "px";
                 panel.style.top = savedPY + "px";
@@ -451,8 +492,8 @@ function showWarningPanel(findings) {
         panel = document.createElement("div");
         panel.id = PANEL_ID;
 
-        let savedPX = localStorage.getItem("canarytrap_panel_x");
-        let savedPY = localStorage.getItem("canarytrap_panel_y");
+        let savedPX = safePageStorageGet("localStorage", "canarytrap_panel_x");
+        let savedPY = safePageStorageGet("localStorage", "canarytrap_panel_y");
         let pRight = "20px"; let pBottom = "20px";
         let pLeft = "auto"; let pTop = "auto";
         if (savedPX !== null && savedPY !== null) {
@@ -500,8 +541,8 @@ function showWarningPanel(findings) {
         panel.style.right = "auto";
         panel.style.bottom = "auto";
     } else {
-        let savedPX = localStorage.getItem("canarytrap_panel_x");
-        let savedPY = localStorage.getItem("canarytrap_panel_y");
+        let savedPX = safePageStorageGet("localStorage", "canarytrap_panel_x");
+        let savedPY = safePageStorageGet("localStorage", "canarytrap_panel_y");
         if (savedPX !== null && savedPY !== null) {
             panel.style.left = savedPX + "px";
             panel.style.top = savedPY + "px";
@@ -582,8 +623,8 @@ function showWarningPanel(findings) {
         titleBar.releasePointerCapture(e.pointerId);
         if (isPanelDragging) {
             const rect = panel.getBoundingClientRect();
-            localStorage.setItem("canarytrap_panel_x", Math.round(rect.left));
-            localStorage.setItem("canarytrap_panel_y", Math.round(rect.top));
+            safePageStorageSet("localStorage", "canarytrap_panel_x", Math.round(rect.left));
+            safePageStorageSet("localStorage", "canarytrap_panel_y", Math.round(rect.top));
         }
     });
 
@@ -627,7 +668,7 @@ function showWarningPanel(findings) {
     btnDismissVisit.title = "Dismiss for this visit";
     btnDismissVisit.innerHTML = `<svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M17.94 17.94A10.07 10.07 0 0 1 12 20c-7 0-11-8-11-8a18.45 18.45 0 0 1 5.06-5.94M9.9 4.24A9.12 9.12 0 0 1 12 4c7 0 11 8 11 8a18.5 18.5 0 0 1-2.16 3.19m-6.72-1.07a3 3 0 1 1-4.24-4.24"></path><line x1="1" y1="1" x2="23" y2="23"></line></svg>`;
     btnDismissVisit.addEventListener("click", () => {
-        sessionStorage.setItem("canarytrap_dismissed", "true");
+        safePageStorageSet("sessionStorage", "canarytrap_dismissed", "true");
         isVisitDismissed = true;
         hideAllUI();
     });
@@ -895,6 +936,7 @@ function showWarningPanel(findings) {
 }
 
 function runScanner() {
+    lastScanAt = Date.now();
     let findings = [];
     let scannerError = false;
 
@@ -925,8 +967,15 @@ function runScanner() {
 }
 
 function scheduleScan() {
-    clearTimeout(scanTimer);
-    scanTimer = setTimeout(runScanner, 250);
+    // Throttle rather than debounce: constantly mutating pages must not be
+    // able to postpone rescanning forever.
+    if (scanTimer !== null) return;
+    const elapsed = Date.now() - lastScanAt;
+    const delay = Math.max(0, MIN_SCAN_INTERVAL_MS - elapsed);
+    scanTimer = setTimeout(() => {
+        scanTimer = null;
+        runScanner();
+    }, delay);
 }
 
 function isInsidePanel(node) {
@@ -947,7 +996,7 @@ const observer = new MutationObserver(mutations => {
     if (shouldScan) scheduleScan();
 });
 
-observer.observe(document.body, {
+observer.observe(document.body || document.documentElement, {
     childList: true,
     subtree: true,
     characterData: true,
