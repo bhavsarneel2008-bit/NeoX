@@ -36,7 +36,7 @@ const referencedFiles = [
   ...(manifest.content_scripts || []).flatMap((entry) => entry.js || [])
 ].filter(Boolean);
 
-const requiredFiles = new Set([...runtimeFiles, ...referencedFiles]);
+const requiredFiles = new Set([...runtimeFiles, ...referencedFiles, "LICENSES/MPL-2.0.txt", "THIRD_PARTY_NOTICES.md"]);
 await rm(output, { recursive: true, force: true });
 await mkdir(output, { recursive: true });
 
