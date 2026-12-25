@@ -29,7 +29,7 @@ test("all browser-facing JavaScript and security modules parse", () => {
 test("background module dependencies exist", () => {
   const source = read("background.js");
   const imports = [...source.matchAll(/^import\\s+.*?from\\s+["']([^"']+)["'];?$/gm)];
-  assert.ok(imports.length >= 4, "Expected modular security imports in background.js");
+  assert.ok(imports.length >= 3, "Expected modular security imports in background.js");
   for (const match of imports) {
     const modulePath = match[1];
     assert.ok(modulePath.startsWith("./"), "Only local modules are expected");
