@@ -67,9 +67,13 @@ for (const file of referencedFiles) {
   }
 }
 
-const forbidden = [...packageFiles].filter((file) =>
-  /(^|\\/)(tests?|docs?|demo|dist)(\\/|\\.)|backup/i.test(file)
-);
+const forbidden = [...packageFiles].filter((file) => {
+  const segments = file.split("/").map((segment) => segment.toLowerCase());
+  return segments.some((segment) =>
+    ["test", "tests", "doc", "docs", "demo", "dist"].includes(segment) ||
+    segment.includes("backup")
+  );
+});
 if (forbidden.length) {
   throw new Error("Development-only files entered the release package: " + forbidden.join(", "));
 }
