@@ -18,6 +18,7 @@ const runtimeFiles = [
   "security/url-analyzer.js",
   "security/download-classifier.js",
   "security/domain-blocklist.js",
+  "security/public-suffix-rules.js",
   "security/blocklist-manager.js",
   "security/scam-analyzer.js",
   "security/trusted-origins.js"
