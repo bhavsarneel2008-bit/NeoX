@@ -1,12 +1,28 @@
 {
   "manifest_version": 3,
-  "name": "NeoX",
-  "version": "1.0",
-  "description": "NeoX — A Heuristic-Based Chrome Extension for Detecting Hidden Prompt Injection",
-  "permissions": ["storage"],
+  "name": "NeoX Shield",
+  "version": "2.0.0",
+  "description": "Local-first browser security foundation with user-managed blocking, URL risk indicators and download danger alerts.",
+  "permissions": [
+    "storage",
+    "activeTab",
+    "declarativeNetRequest",
+    "downloads"
+  ],
+  "background": {
+    "service_worker": "background.js",
+    "type": "module"
+  },
+  "action": {
+    "default_title": "Open NeoX Shield",
+    "default_popup": "popup.html"
+  },
   "content_scripts": [
     {
-      "matches": ["<all_urls>"],
+      "matches": [
+        "http://*/*",
+        "https://*/*"
+      ],
       "js": ["content.js"],
       "run_at": "document_idle"
     }
