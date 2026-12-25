@@ -92,8 +92,6 @@ export function normalizeDomain(input) {
   const domain = parsed.hostname.toLowerCase().replace(/\.$/, "");
   if (
     domain.length > 253 ||
-    domain.length < 4 ||
-    !domain.includes(".") ||
     domain.startsWith("[") ||
     /^\d{1,3}(\.\d{1,3}){3}$/.test(domain)
   ) {
@@ -108,8 +106,14 @@ export function normalizeDomain(input) {
   );
   if (!valid) throw new Error("The domain contains invalid characters.");
 
+  // Check the PSL before rejecting single-label hostnames so known suffixes
+  // such as "com" receive the correct specific validation error.
   if (isPublicSuffix(domain)) {
     throw new Error("Enter a registrable website domain, not a public suffix such as co.uk.");
+  }
+
+  if (domain.length < 4 || !domain.includes(".")) {
+    throw new Error("Enter a public DNS domain name, not an IP address or local hostname.");
   }
 
   return domain;
