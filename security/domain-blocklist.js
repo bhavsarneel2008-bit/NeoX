@@ -8,7 +8,7 @@ function toAsciiSuffixRule(rule) {
   const prefix = rule.startsWith("!") ? "!" : rule.startsWith("*.") ? "*." : "";
   const hostname = rule.slice(prefix.length);
   try {
-    const ascii = new URL("https://" + hostname).hostname.toLowerCase().replace(/\\.$/, "");
+    const ascii = new URL("https://" + hostname).hostname.toLowerCase().replace(/\.$/, "");
     return prefix + ascii;
   } catch {
     return null;
@@ -64,6 +64,14 @@ export function normalizeDomain(input) {
     throw new Error("Wildcards and credentials are not accepted. Enter a domain only.");
   }
 
+  // URL parsers normalize explicit default ports away. Inspect the raw
+  // authority first so "example.com:443" is still rejected as a host:port.
+  const withoutScheme = raw.replace(/^[a-z][a-z0-9+.-]*:\/\//i, "");
+  const rawAuthority = withoutScheme.split(/[/?#]/, 1)[0];
+  if (rawAuthority.includes(":")) {
+    throw new Error("Enter only a domain, without a port.");
+  }
+
   let parsed;
   try {
     parsed = new URL(/^[a-z][a-z0-9+.-]*:\/\//i.test(raw) ? raw : "https://" + raw);
@@ -81,13 +89,13 @@ export function normalizeDomain(input) {
     throw new Error("Enter only a domain, without a path or port.");
   }
 
-  const domain = parsed.hostname.toLowerCase().replace(/\\.$/, "");
+  const domain = parsed.hostname.toLowerCase().replace(/\.$/, "");
   if (
     domain.length > 253 ||
     domain.length < 4 ||
     !domain.includes(".") ||
     domain.startsWith("[") ||
-    /^\\d{1,3}(\\.\\d{1,3}){3}$/.test(domain)
+    /^\d{1,3}(\.\d{1,3}){3}$/.test(domain)
   ) {
     throw new Error("Enter a public DNS domain name, not an IP address or local hostname.");
   }
