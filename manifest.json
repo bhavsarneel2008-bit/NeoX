@@ -1,14 +1,32 @@
 {
   "manifest_version": 3,
-  "name": "NeoX",
-  "version": "1.0",
-  "description": "NeoX — A Heuristic-Based Chrome Extension for Detecting Hidden Prompt Injection",
-  "permissions": ["storage"],
+  "name": "NeoX Security",
+  "short_name": "NeoX",
+  "version": "2.0.0",
+  "description": "Privacy-conscious browser security with phishing, scam, download and AI prompt-injection signals.",
+  "minimum_chrome_version": "120",
+  "permissions": [
+    "storage",
+    "downloads",
+    "declarativeNetRequest",
+    "activeTab"
+  ],
+  "background": {
+    "service_worker": "service-worker.js"
+  },
+  "action": {
+    "default_title": "Open NeoX Security",
+    "default_popup": "popup.html"
+  },
   "content_scripts": [
     {
       "matches": ["<all_urls>"],
-      "js": ["content.js"],
-      "run_at": "document_idle"
+      "js": ["security-core.js", "content.js"],
+      "run_at": "document_idle",
+      "all_frames": false
     }
-  ]
+  ],
+  "content_security_policy": {
+    "extension_pages": "script-src 'self'; object-src 'none'; base-uri 'self'"
+  }
 }

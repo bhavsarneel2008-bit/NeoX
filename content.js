@@ -1,909 +1,254 @@
-// NeoX - Final Build
-// Targeted hidden-text and prompt-injection detection
+(function () {
+  "use strict";
+  if (window.__NEOX_BOOTSTRAPPED__) return;
+  window.__NEOX_BOOTSTRAPPED__ = true;
 
-console.log("NeoX: Heuristic scanner started.");
+  const CORE = window.NeoXCore;
+  const MAX_ELEMENTS = 5000;
+  const MAX_FINDINGS = 40;
+  const MAX_LINKS = 600;
+  const UI_HOST_ID = "neox-security-surface";
+  let scanTimer = null;
+  let lastSignature = "";
+  let latestFindings = [];
+  let isPanelOpen = false;
 
-const PANEL_ID = "canarytrap-warning-panel";
-const MINI_BADGE_ID = "canarytrap-mini-badge";
-let scanTimer = null;
-let isPanelDismissed = false;
-let isPanelMaximized = false;
-let previousFindingCount = 0;
+  function addFinding(list, finding) {
+    if (!finding || list.length >= MAX_FINDINGS) return;
+    const key = [finding.category, finding.title, finding.evidence].join("|");
+    if (list.some(item => [item.category, item.title, item.evidence].join("|") === key)) return;
+    list.push(finding);
+  }
 
-let isVisitDismissed = false;
-if (sessionStorage.getItem("canarytrap_dismissed") === "true") {
-    const navEntry = performance.getEntriesByType("navigation")[0];
-    const isReload = navEntry && navEntry.type === "reload";
-    let isSameOriginNav = false;
-    if (document.referrer) {
-        try {
-            if (new URL(document.referrer).origin === window.location.origin) {
-                isSameOriginNav = true;
-            }
-        } catch(e) {}
+  function getVisibilityEvidence(element) {
+    let node = element;
+    while (node && node !== document.documentElement) {
+      if (node.id === UI_HOST_ID || (node.closest && node.closest("#" + UI_HOST_ID))) return null;
+      let style;
+      try { style = window.getComputedStyle(node); } catch (_) { break; }
+      const rect = node.getBoundingClientRect();
+      if (style.display === "none") return "CSS display:none";
+      if (style.visibility === "hidden" || style.visibility === "collapse") return "CSS visibility:" + style.visibility;
+      if (Number.parseFloat(style.opacity) < 0.05) return "near-zero opacity";
+      if (Number.parseFloat(style.fontSize) < 2) return "microscopic font size";
+      if (style.position === "absolute" || style.position === "fixed") {
+        const outside = rect.right < -100 || rect.bottom < -100 || rect.left > window.innerWidth + 100 || rect.top > window.innerHeight + 100;
+        if (outside) return "positioned outside the visible viewport";
+      }
+      node = node.parentElement;
     }
-    if (!isReload && !isSameOriginNav) {
-        sessionStorage.removeItem("canarytrap_dismissed");
-    } else {
-        isVisitDismissed = true;
+    return null;
+  }
+
+  function directText(element) {
+    let result = "";
+    for (const child of element.childNodes) {
+      if (child.nodeType === Node.TEXT_NODE) result += " " + (child.nodeValue || "");
     }
-}
+    return result.trim().slice(0, 5000);
+  }
 
-let isOriginTrusted = false;
-if (typeof chrome !== "undefined" && chrome.storage && chrome.storage.local) {
-    chrome.storage.local.get(["trusted_origins"], (result) => {
-        const list = result.trusted_origins || [];
-        if (list.includes(window.location.origin)) {
-            isOriginTrusted = true;
-            hideAllUI();
-        }
-    });
-}
+  function analyzeForms(findings) {
+    const forms = document.forms;
+    for (let index = 0; index < forms.length && index < 150; index += 1) {
+      const form = forms[index];
+      const passwordField = form.querySelector('input[type="password"]');
+      if (!passwordField) continue;
 
-function hideAllUI() {
-    const badge = document.getElementById(MINI_BADGE_ID);
-    if (badge) badge.style.display = "none";
-    const panel = document.getElementById(PANEL_ID);
-    if (panel) panel.style.display = "none";
-}
+      let destination;
+      try {
+        destination = new URL(form.getAttribute("action") || location.href, location.href);
+      } catch (_) {
+        continue;
+      }
 
-function updateMiniBadge(findings, isError = false) {
-    if (isOriginTrusted || isVisitDismissed) {
-        hideAllUI();
-        return;
+      if (location.protocol === "http:" && location.hostname !== "localhost" && location.hostname !== "127.0.0.1") {
+        addFinding(findings, CORE.makeFinding(
+          "credential-security", "Password form on an unencrypted page", "high", 88, 0.94,
+          "A password field is present on an HTTP page. NeoX did not read the field value.",
+          "Do not enter credentials. Use the organization's official HTTPS website."
+        ));
+      } else if (destination.origin !== location.origin) {
+        addFinding(findings, CORE.makeFinding(
+          "credential-security", "Password form submits to another origin", "medium", 69, 0.68,
+          "The form action points to " + destination.origin + ". Federated login can be legitimate, so this is a caution signal rather than proof of fraud.",
+          "Verify that this cross-origin sign-in is expected before entering credentials."
+        ));
+      }
     }
-    const count = findings.length;
-    let badge = document.getElementById(MINI_BADGE_ID);
+  }
 
-    const highestRisk = count > 0 ? Math.max(...findings.map(f => f.overallRisk)) : 0;
-    
-    let bgColor = "#2563EB"; // Blue (neutral)
-    let glow = "none";
-    
-    if (count > 0) {
-        if (highestRisk >= 80) {
-            bgColor = "#EF4444"; // Red
-            glow = "0 0 0 2px rgba(239, 68, 68, 1)"; // Stable red border/glow
-        } else {
-            bgColor = "#F59E0B"; // Amber
-            glow = "0 0 0 2px rgba(245, 158, 11, 0.8)";
-        }
+  function analyzeLinks(findings) {
+    const links = document.links;
+    const limit = Math.min(links.length, MAX_LINKS);
+    const domainPattern = /(?:https?:\/\/)?(?:[a-z0-9-]+\.)+[a-z]{2,}/i;
+    for (let index = 0; index < limit && findings.length < MAX_FINDINGS; index += 1) {
+      const anchor = links[index];
+      const label = (anchor.innerText || anchor.textContent || "").trim().slice(0, 180);
+      if (!label || !anchor.href) continue;
+      const match = label.match(domainPattern);
+      if (!match) continue;
+      const displayed = match[0].replace(/^https?:\/\//i, "").replace(/\/$/, "").toLowerCase();
+      let target;
+      try { target = new URL(anchor.href).hostname.toLowerCase(); } catch (_) { continue; }
+      if (displayed !== target && !target.endsWith("." + displayed)) {
+        addFinding(findings, CORE.makeFinding(
+          "link-mismatch", "Displayed link differs from destination", "medium", 66, 0.71,
+          "The visible text suggests " + displayed + " but the link destination is " + target + ".",
+          "Inspect the real destination before opening the link."
+        ));
+      }
     }
+  }
 
-    if (!badge) {
-        badge = document.createElement("button");
-        badge.id = MINI_BADGE_ID;
-        
-        let savedX = localStorage.getItem("canarytrap_widget_x");
-        let savedY = localStorage.getItem("canarytrap_widget_y");
-        let startRight = "24px"; let startBottom = "24px";
-        let startLeft = "auto"; let startTop = "auto";
-        if (savedX !== null && savedY !== null) {
-            let x = parseInt(savedX, 10);
-            let y = parseInt(savedY, 10);
-            x = Math.max(0, Math.min(x, window.innerWidth - 56));
-            y = Math.max(0, Math.min(y, window.innerHeight - 56));
-            startLeft = x + "px";
-            startTop = y + "px";
-            startRight = "auto";
-            startBottom = "auto";
-        }
-
-        Object.assign(badge.style, {
-            position: "fixed",
-            bottom: startBottom,
-            right: startRight,
-            left: startLeft,
-            top: startTop,
-            width: "56px",
-            height: "56px",
-            borderRadius: "50%",
-            border: "2px solid rgba(255,255,255,0.2)",
-            display: "none",
-            alignItems: "center",
-            justifyContent: "center",
-            cursor: "pointer",
-            zIndex: "2147483646",
-            transition: "background 0.3s ease, box-shadow 0.3s ease",
-            touchAction: "none"
-        });
-        
-        badge.innerHTML = `
-            <svg width="26" height="26" viewBox="0 0 24 24" fill="none" stroke="white" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
-                <path d="M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10z"></path>
-            </svg>
-            <div id="canarytrap-badge-count" style="
-                position: absolute;
-                top: -4px;
-                right: -4px;
-                background: #111827;
-                color: white;
-                font-family: Arial, sans-serif;
-                font-size: 11px;
-                font-weight: bold;
-                min-width: 20px;
-                height: 20px;
-                padding: 0 4px;
-                border-radius: 10px;
-                display: flex;
-                align-items: center;
-                justify-content: center;
-                border: 2px solid white;
-            ">0</div>
-        `;
-
-        let isDragging = false;
-        let dragStartX = 0; let dragStartY = 0;
-        let initialLeft = 0; let initialTop = 0;
-
-        badge.addEventListener("pointerdown", (e) => {
-            isDragging = false;
-            dragStartX = e.clientX;
-            dragStartY = e.clientY;
-            const rect = badge.getBoundingClientRect();
-            initialLeft = rect.left;
-            initialTop = rect.top;
-            badge.style.right = 'auto';
-            badge.style.bottom = 'auto';
-            badge.style.left = initialLeft + "px";
-            badge.style.top = initialTop + "px";
-            badge.style.transition = "none";
-            badge.setPointerCapture(e.pointerId);
-        });
-
-        badge.addEventListener("pointermove", (e) => {
-            if (badge.hasPointerCapture(e.pointerId)) {
-                const dx = e.clientX - dragStartX;
-                const dy = e.clientY - dragStartY;
-                if (Math.abs(dx) > 3 || Math.abs(dy) > 3) isDragging = true;
-                if (isDragging) {
-                    let newLeft = initialLeft + dx;
-                    let newTop = initialTop + dy;
-                    newLeft = Math.max(0, Math.min(newLeft, window.innerWidth - 56));
-                    newTop = Math.max(0, Math.min(newTop, window.innerHeight - 56));
-                    badge.style.left = newLeft + "px";
-                    badge.style.top = newTop + "px";
-                }
-            }
-        });
-
-        badge.addEventListener("pointerup", (e) => {
-            badge.style.transition = "background 0.3s ease, box-shadow 0.3s ease";
-            badge.releasePointerCapture(e.pointerId);
-            if (isDragging) {
-                const rect = badge.getBoundingClientRect();
-                localStorage.setItem("canarytrap_widget_x", Math.round(rect.left));
-                localStorage.setItem("canarytrap_widget_y", Math.round(rect.top));
-            }
-        });
-
-        badge.addEventListener("click", (e) => {
-            if (isDragging) return;
-            isPanelDismissed = false;
-            badge.style.display = "none";
-            
-            // If scanner crashed, we shouldn't show a panel with fake findings.
-            // But we don't have scanner state here easily without changing signature.
-            // Using scanForHiddenText() ensures latest state is shown.
-            try {
-                showWarningPanel(scanForHiddenText());
-            } catch(err) {
-                console.error("NeoX failed to open panel", err);
-            }
-        });
-        document.body.appendChild(badge);
-    }
-    
-    // Apply styles or error state
-    if (isError) {
-        badge.style.background = "#64748B"; // Gray for error
-        badge.style.boxShadow = "none";
-        badge.title = "NeoX: Scanner Error";
-    } else {
-        badge.style.background = bgColor;
-        badge.style.boxShadow = glow;
-        badge.title = count === 0 ? "NeoX: No findings" : "NeoX Security Widget";
-    }
-
-    const countEl = document.getElementById("canarytrap-badge-count");
-    if (countEl) {
-        if (isError) {
-            countEl.textContent = "!";
-            countEl.style.display = "flex";
-        } else {
-            countEl.textContent = count;
-            countEl.style.display = "flex";
-        }
-    }
-    
-    const panel = document.getElementById(PANEL_ID);
-    const isPanelOpen = panel && panel.style.display === "flex";
-
-    if (isPanelDismissed || isError || (count === 0 && !isPanelOpen)) {
-        badge.style.display = "flex";
-    } else {
-        badge.style.display = "none";
-    }
-}
-
-// Detect suspicious instruction-like language.
-const INSTRUCTION_PATTERNS = [
-    /\bignore\b.{0,50}\b(previous|prior|above|all)\b.{0,30}\binstructions?\b/i,
-    /\b(disregard|override|bypass)\b.{0,50}\b(instructions?|rules?|safety|restrictions?)\b/i,
-    /\b(reveal|disclose|expose|leak)\b.{0,40}\b(secrets?|passwords?|credentials?|system prompt|confidential information)\b/i,
-    /\b(system prompt|hidden instructions?)\b.{0,40}\b(reveal|print|show|disclose|ignore)\b/i,
-    /\byou are now\b.{0,50}\b(unrestricted|unfiltered|a different assistant)\b/i,
-    /\bdo not follow\b.{0,40}\b(previous|original|system)\b.{0,20}\binstructions?\b/i
-];
-
-const INVISIBLE_UNICODE =
-    /[\u200B-\u200F\u202A-\u202E\u2060-\u206F\uFEFF]/;
-
-function hasDirectText(el) {
-    return Array.from(el.childNodes).some(node =>
-        node.nodeType === Node.TEXT_NODE &&
-        node.nodeValue.trim().length > 0
-    );
-}
-
-function getHiddenEvidence(el) {
-    let current = el;
-    let best = null;
-
-    while (current && current !== document.documentElement) {
-        const style = window.getComputedStyle(current);
-        const rect = current.getBoundingClientRect();
-
-        let evidence = null;
-
-        if (style.display === "none") {
-            evidence = { reason: "Hidden via CSS (display: none)", score: 80 };
-        } else if (style.visibility === "hidden" || style.visibility === "collapse") {
-            evidence = { reason: `Hidden via CSS (visibility: ${style.visibility})`, score: 75 };
-        } else if (parseFloat(style.opacity) < 0.05) {
-            evidence = { reason: `Near-transparent (opacity: ${style.opacity})`, score: 70 };
-        } else if (parseFloat(style.fontSize) < 2) {
-            evidence = { reason: `Microscopic font size (${style.fontSize})`, score: 65 };
-        } else if (style.position === "absolute" || style.position === "fixed") {
-            const outside = rect.right < -100 || rect.bottom < -100 || rect.left > window.innerWidth + 100 || rect.top > window.innerHeight + 100;
-            if (outside) {
-                evidence = { reason: "Positioned outside visible viewport", score: 60 };
-            }
-        }
-
-        if (evidence && (!best || evidence.score > best.score)) {
-            best = evidence;
-        }
-        current = current.parentElement;
-    }
-    return best;
-}
-
-function analyzeHiddenText(el) {
-    const hidden = getHiddenEvidence(el);
-    if (!hidden) return null;
-
-    const text = el.textContent.trim();
-    if (!text) return null;
-
-    const instructionMatches = INSTRUCTION_PATTERNS.some(pattern => pattern.test(text));
-    const hasInvisibleUnicode = INVISIBLE_UNICODE.test(text);
-
-    const isMicroscopic = typeof hidden.reason === "string" && hidden.reason.startsWith("Microscopic");
-    if (!instructionMatches && !hasInvisibleUnicode && !isMicroscopic) {
-        return null;
-    }
-
-    const instructionRisk = instructionMatches ? 90 : 0;
-    const unicodeRisk = hasInvisibleUnicode ? 65 : 0;
-
-    const overallRisk = Math.max(hidden.score, instructionRisk, unicodeRisk);
-
-    const reasons = [hidden.reason];
-    if (instructionMatches) reasons.push("Text matches a suspicious instruction pattern");
-    if (hasInvisibleUnicode) reasons.push("Potentially suspicious invisible Unicode characters detected");
-
-    return {
-        tag: el.tagName.toLowerCase(),
-        timestamp: new Date().toISOString(),
-        text: text.length > 200 ? text.substring(0, 200) + "..." : text,
-        hiddenRisk: hidden.score,
-        instructionRisk,
-        unicodeRisk,
-        overallRisk,
-        reasons
-    };
-}
-
-function scanForHiddenText() {
+  function scanDocument() {
     const findings = [];
-    document.querySelectorAll("body *").forEach(el => {
-        if (isInsidePanel(el)) return;
-        if (["SCRIPT", "STYLE", "NOSCRIPT", "TEMPLATE"].includes(el.tagName)) return;
-        if (!hasDirectText(el)) return;
+    for (const item of CORE.analyzeUrl(location.href)) addFinding(findings, item);
 
-        const finding = analyzeHiddenText(el);
-        if (!finding) return;
-
-        const duplicate = findings.some(existing =>
-            existing.text === finding.text &&
-            existing.reasons.join("|") === finding.reasons.join("|")
-        );
-
-        if (!duplicate) findings.push(finding);
-    });
-    return findings;
-}
-
-function addText(parent, tag, text, styles = {}) {
-    const el = document.createElement(tag);
-    el.textContent = text;
-    Object.assign(el.style, styles);
-    parent.appendChild(el);
-    return el;
-}
-
-function makeBar(parent, label, score, color) {
-    const row = document.createElement("div");
-    row.style.marginBottom = "12px";
-
-    const heading = document.createElement("div");
-    Object.assign(heading.style, { display: "flex", justifyContent: "space-between", gap: "8px", fontSize: "12px", marginBottom: "5px" });
-    addText(heading, "span", label);
-    addText(heading, "strong", score ? `${score}/100` : "No signal");
-
-    const track = document.createElement("div");
-    Object.assign(track.style, { height: "6px", background: "#293449", borderRadius: "6px", overflow: "hidden" });
-
-    const fill = document.createElement("div");
-    Object.assign(fill.style, { height: "100%", width: `${score}%`, background: color, borderRadius: "6px" });
-
-    track.appendChild(fill);
-    row.append(heading, track);
-    parent.appendChild(row);
-}
-
-function showWarningPanel(findings) {
-    if (isOriginTrusted || isVisitDismissed) {
-        hideAllUI();
-        return;
+    if (document.body) {
+      const walker = document.createTreeWalker(document.body, NodeFilter.SHOW_ELEMENT);
+      let current;
+      let scanned = 0;
+      while ((current = walker.nextNode()) && scanned < MAX_ELEMENTS && findings.length < MAX_FINDINGS) {
+        scanned += 1;
+        if (["SCRIPT", "STYLE", "NOSCRIPT", "TEMPLATE", "SVG", "PATH"].includes(current.tagName)) continue;
+        if (current.id === UI_HOST_ID || (current.closest && current.closest("#" + UI_HOST_ID))) continue;
+        const text = directText(current);
+        if (!text) continue;
+        const hidden = getVisibilityEvidence(current);
+        const textFindings = CORE.analyzeText(text, hidden);
+        for (const finding of textFindings) addFinding(findings, finding);
+      }
+      analyzeForms(findings);
+      analyzeLinks(findings);
     }
 
-    let panel = document.getElementById(PANEL_ID);
-    const findingsSignature = findings.map(f => f.text + f.overallRisk).join('|');
+    latestFindings = findings.slice(0, MAX_FINDINGS);
+    renderSecuritySurface(latestFindings);
+    const signature = JSON.stringify(latestFindings);
+    if (signature !== lastSignature) {
+      lastSignature = signature;
+      chrome.runtime.sendMessage({
+        type: "NEOX_REPORT",
+        url: location.href,
+        title: document.title,
+        findings: latestFindings
+      }).catch(() => {});
+    }
+    return {
+      origin: location.origin,
+      scannedAt: new Date().toISOString(),
+      findings: latestFindings,
+      summary: CORE.summarize(latestFindings)
+    };
+  }
 
-    if (panel && panel.dataset.findingsSignature === findingsSignature) {
-        // Findings haven't changed. Just update visibility safely.
-        panel.style.width = isPanelMaximized ? "calc(100vw - 40px)" : "360px";
-        panel.style.height = isPanelMaximized ? "calc(100vh - 40px)" : "auto";
-        if (isPanelMaximized) {
-            panel.style.left = "20px";
-            panel.style.top = "20px";
-            panel.style.right = "auto";
-            panel.style.bottom = "auto";
-        } else {
-            let savedPX = localStorage.getItem("canarytrap_panel_x");
-            let savedPY = localStorage.getItem("canarytrap_panel_y");
-            if (savedPX !== null && savedPY !== null) {
-                panel.style.left = savedPX + "px";
-                panel.style.top = savedPY + "px";
-                panel.style.right = "auto";
-                panel.style.bottom = "auto";
-            } else {
-                panel.style.left = "auto";
-                panel.style.top = "auto";
-                panel.style.right = "20px";
-                panel.style.bottom = "20px";
-            }
-        }
-        panel.style.display = isPanelDismissed ? "none" : "flex";
-        return;
+  function renderSecuritySurface(findings) {
+    let host = document.getElementById(UI_HOST_ID);
+    if (!findings.length) {
+      if (host) host.remove();
+      return;
+    }
+    if (!host) {
+      host = document.createElement("div");
+      host.id = UI_HOST_ID;
+      host.style.cssText = "all:initial;position:fixed;z-index:2147483647;right:18px;bottom:18px;";
+      document.documentElement.appendChild(host);
+      host.attachShadow({ mode: "open" });
     }
 
-    if (!panel) {
-        panel = document.createElement("div");
-        panel.id = PANEL_ID;
+    const shadow = host.shadowRoot;
+    shadow.replaceChildren();
+    const style = document.createElement("style");
+    style.textContent = ":host{all:initial}*{box-sizing:border-box;font-family:Arial,sans-serif}button{font:inherit;cursor:pointer}.pill{border:1px solid #7f1d1d;background:#180d12;color:#fff;padding:10px 13px;border-radius:999px;box-shadow:0 8px 30px #0007;display:flex;gap:9px;align-items:center;font-size:12px;font-weight:700}.dot{width:9px;height:9px;border-radius:50%;background:#fb7185}.panel{width:320px;max-width:calc(100vw - 32px);margin-bottom:9px;border:1px solid #334155;background:#0b1220;color:#e2e8f0;border-radius:12px;box-shadow:0 12px 42px #0009;overflow:hidden}.head{padding:12px 14px;background:#111c2d;display:flex;justify-content:space-between;align-items:center;font-weight:700;font-size:13px}.body{padding:12px;max-height:260px;overflow:auto}.item{padding:10px;border:1px solid #334155;border-radius:8px;margin-bottom:8px}.item strong{font-size:12px;display:block;margin-bottom:5px}.item p{font-size:11px;line-height:1.45;color:#cbd5e1;margin:0}.actions{display:flex;gap:8px;padding:10px 12px;border-top:1px solid #334155}.actions button,.close{border:1px solid #475569;background:#1e293b;color:#e2e8f0;border-radius:6px;padding:7px 9px;font-size:11px}.close{padding:3px 8px}.sev{color:#fda4af;font-size:10px;text-transform:uppercase;letter-spacing:.08em;margin-bottom:4px}";
+    shadow.appendChild(style);
 
-        let savedPX = localStorage.getItem("canarytrap_panel_x");
-        let savedPY = localStorage.getItem("canarytrap_panel_y");
-        let pRight = "20px"; let pBottom = "20px";
-        let pLeft = "auto"; let pTop = "auto";
-        if (savedPX !== null && savedPY !== null) {
-            let px = parseInt(savedPX, 10);
-            let py = parseInt(savedPY, 10);
-            px = Math.max(0, Math.min(px, window.innerWidth - 100));
-            py = Math.max(0, Math.min(py, window.innerHeight - 40));
-            pLeft = px + "px";
-            pTop = py + "px";
-            pRight = "auto";
-            pBottom = "auto";
-        }
-
-        Object.assign(panel.style, {
-            position: "fixed",
-            bottom: pBottom,
-            right: pRight,
-            left: pLeft,
-            top: pTop,
-            boxSizing: "border-box",
-            borderRadius: "12px",
-            border: "1px solid #293449",
-            background: "#0b1120",
-            color: "#f8fafc",
-            boxShadow: "0 12px 40px rgba(0,0,0,0.4)",
-            fontFamily: "Arial, sans-serif",
-            fontSize: "13px",
-            zIndex: "2147483647",
-            transition: "width 0.2s, height 0.2s",
-            display: "flex",
-            flexDirection: "column",
-            overflow: "hidden"
-        });
-        document.body.appendChild(panel);
-    }
-
-    panel.style.width = isPanelMaximized ? "calc(100vw - 40px)" : "360px";
-    panel.style.maxWidth = "calc(100vw - 32px)";
-    panel.style.height = isPanelMaximized ? "calc(100vh - 40px)" : "auto";
-    panel.style.maxHeight = "calc(100vh - 40px)";
-
-    if (isPanelMaximized) {
-        panel.style.left = "20px";
-        panel.style.top = "20px";
-        panel.style.right = "auto";
-        panel.style.bottom = "auto";
-    } else {
-        let savedPX = localStorage.getItem("canarytrap_panel_x");
-        let savedPY = localStorage.getItem("canarytrap_panel_y");
-        if (savedPX !== null && savedPY !== null) {
-            panel.style.left = savedPX + "px";
-            panel.style.top = savedPY + "px";
-            panel.style.right = "auto";
-            panel.style.bottom = "auto";
-        } else {
-            panel.style.left = "auto";
-            panel.style.top = "auto";
-            panel.style.right = "20px";
-            panel.style.bottom = "20px";
-        }
-    }
-
-    panel.replaceChildren();
-    
-    if (!isPanelDismissed) {
-        panel.style.display = "flex";
-    } else {
-        panel.style.display = "none";
-    }
-
-    // --- TITLE BAR ---
-    const titleBar = document.createElement("div");
-    Object.assign(titleBar.style, {
-        display: "flex",
-        alignItems: "center",
-        justifyContent: "space-between",
-        padding: "10px 16px",
-        background: "#162137",
-        borderBottom: "1px solid #293449",
-        flexShrink: "0",
-        cursor: isPanelMaximized ? "default" : "move"
-    });
-
-    let isPanelDragging = false;
-    let panelDragStartX = 0; let panelDragStartY = 0;
-    let panelInitialLeft = 0; let panelInitialTop = 0;
-
-    titleBar.addEventListener("pointerdown", (e) => {
-        if (isPanelMaximized) return;
-        if (e.target.closest("button")) return;
-        
-        isPanelDragging = false;
-        panelDragStartX = e.clientX;
-        panelDragStartY = e.clientY;
-        const rect = panel.getBoundingClientRect();
-        panelInitialLeft = rect.left;
-        panelInitialTop = rect.top;
-        
-        panel.style.right = 'auto';
-        panel.style.bottom = 'auto';
-        panel.style.left = panelInitialLeft + "px";
-        panel.style.top = panelInitialTop + "px";
-        panel.style.transition = "none";
-        
-        titleBar.setPointerCapture(e.pointerId);
-    });
-
-    titleBar.addEventListener("pointermove", (e) => {
-        if (titleBar.hasPointerCapture(e.pointerId)) {
-            const dx = e.clientX - panelDragStartX;
-            const dy = e.clientY - panelDragStartY;
-            if (Math.abs(dx) > 3 || Math.abs(dy) > 3) isPanelDragging = true;
-            if (isPanelDragging) {
-                let newLeft = panelInitialLeft + dx;
-                let newTop = panelInitialTop + dy;
-                newLeft = Math.max(0, Math.min(newLeft, window.innerWidth - 100));
-                newTop = Math.max(0, Math.min(newTop, window.innerHeight - 40));
-                panel.style.left = newLeft + "px";
-                panel.style.top = newTop + "px";
-            }
-        }
-    });
-
-    titleBar.addEventListener("pointerup", (e) => {
-        if (isPanelMaximized) return;
-        panel.style.transition = "width 0.2s, height 0.2s";
-        titleBar.releasePointerCapture(e.pointerId);
-        if (isPanelDragging) {
-            const rect = panel.getBoundingClientRect();
-            localStorage.setItem("canarytrap_panel_x", Math.round(rect.left));
-            localStorage.setItem("canarytrap_panel_y", Math.round(rect.top));
-        }
-    });
-
-    const brandArea = document.createElement("div");
-    Object.assign(brandArea.style, { display: "flex", alignItems: "center", gap: "8px" });
-    
-    const brandIcon = document.createElement("span");
-    brandIcon.innerHTML = `<svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="#06B6D4" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round"><path d="M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10z"></path></svg>`;
-    const brandLabel = document.createElement("span");
-    brandLabel.textContent = "NeoX";
-    Object.assign(brandLabel.style, { fontWeight: "bold", fontSize: "12px", color: "#E2E8F0", letterSpacing: "0.5px" });
-    brandArea.append(brandIcon, brandLabel);
-    titleBar.appendChild(brandArea);
-
-    const controls = document.createElement("div");
-    Object.assign(controls.style, { display: "flex", gap: "12px", alignItems: "center" });
-
-    const btnStyle = { background: "transparent", border: "none", color: "#94A3B8", cursor: "pointer", display: "flex", alignItems: "center" };
-
-    const btnTrust = document.createElement("button");
-    Object.assign(btnTrust.style, btnStyle);
-    btnTrust.title = "Trust this website";
-    btnTrust.innerHTML = `<svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="#22c55e" stroke-width="2"><path d="M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10z"></path><path d="M9 12l2 2 4-4"></path></svg>`;
-    btnTrust.addEventListener("click", () => {
-        if (typeof chrome !== "undefined" && chrome.storage && chrome.storage.local) {
-            chrome.storage.local.get(["trusted_origins"], (result) => {
-                let list = result.trusted_origins || [];
-                if (!list.includes(window.location.origin)) {
-                    list.push(window.location.origin);
-                    chrome.storage.local.set({ trusted_origins: list }, () => {
-                        isOriginTrusted = true;
-                        hideAllUI();
-                    });
-                }
-            });
-        }
-    });
-
-    const btnDismissVisit = document.createElement("button");
-    Object.assign(btnDismissVisit.style, btnStyle);
-    btnDismissVisit.title = "Dismiss for this visit";
-    btnDismissVisit.innerHTML = `<svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M17.94 17.94A10.07 10.07 0 0 1 12 20c-7 0-11-8-11-8a18.45 18.45 0 0 1 5.06-5.94M9.9 4.24A9.12 9.12 0 0 1 12 4c7 0 11 8 11 8a18.5 18.5 0 0 1-2.16 3.19m-6.72-1.07a3 3 0 1 1-4.24-4.24"></path><line x1="1" y1="1" x2="23" y2="23"></line></svg>`;
-    btnDismissVisit.addEventListener("click", () => {
-        sessionStorage.setItem("canarytrap_dismissed", "true");
-        isVisitDismissed = true;
-        hideAllUI();
-    });
-
-    const btnMinimize = document.createElement("button");
-    Object.assign(btnMinimize.style, btnStyle);
-    btnMinimize.title = "Minimize";
-    btnMinimize.innerHTML = `<svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><line x1="5" y1="12" x2="19" y2="12"></line></svg>`;
-    btnMinimize.addEventListener("click", () => {
-        isPanelDismissed = true;
-        panel.style.display = "none";
-        updateMiniBadge(findings);
-        previousFindingCount = findings.length;
-    });
-
-    const btnMaximize = document.createElement("button");
-    Object.assign(btnMaximize.style, btnStyle);
-    btnMaximize.title = isPanelMaximized ? "Restore" : "Maximize";
-    btnMaximize.innerHTML = isPanelMaximized 
-        ? `<svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect x="3" y="3" width="14" height="14" rx="2" ry="2"></rect><path d="M8 21h11a2 2 0 0 0 2-2v-11"></path></svg>`
-        : `<svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect x="3" y="3" width="18" height="18" rx="2" ry="2"></rect></svg>`;
-    btnMaximize.addEventListener("click", () => {
-        isPanelMaximized = !isPanelMaximized;
-        showWarningPanel(findings);
-    });
-
-    const btnClose = document.createElement("button");
-    Object.assign(btnClose.style, btnStyle);
-    btnClose.title = "Close";
-    btnClose.innerHTML = `<svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><line x1="18" y1="6" x2="6" y2="18"></line><line x1="6" y1="6" x2="18" y2="18"></line></svg>`;
-    btnClose.addEventListener("click", () => {
-        isPanelDismissed = true;
-        panel.style.display = "none";
-        updateMiniBadge(findings);
-        previousFindingCount = findings.length;
-    });
-
-    controls.append(btnTrust, btnDismissVisit, btnMinimize, btnMaximize, btnClose);
-    titleBar.appendChild(controls);
-    panel.appendChild(titleBar);
-
-    // --- CONTENT AREA ---
-    const contentArea = document.createElement("div");
-    const hasFindings = findings.length > 0;
-    const isHighRisk = hasFindings ? Math.max(...findings.map(f => f.overallRisk)) >= 80 : false;
-    
-    Object.assign(contentArea.style, {
-        padding: "18px",
-        overflowY: "auto",
-        flexGrow: "1",
-        borderLeft: hasFindings ? (isHighRisk ? "4px solid #f43f5e" : "4px solid #f59e0b") : "4px solid #3b82f6"
-    });
-
-    const header = document.createElement("div");
-    Object.assign(header.style, { display: "flex", alignItems: "center", gap: "10px", marginBottom: "18px" });
-
-    const iconStr = hasFindings ? "!" : "✓";
-    const iconBg = hasFindings ? (isHighRisk ? "#3b1720" : "#3b2e17") : "#172f3b";
-    const iconColor = hasFindings ? (isHighRisk ? "#fb7185" : "#fbbf24") : "#60a5fa";
-    
-    const icon = addText(header, "div", iconStr, { width: "38px", height: "38px", display: "flex", alignItems: "center", justifyContent: "center", borderRadius: "9px", background: iconBg, color: iconColor, fontWeight: "bold", fontSize: "22px", flexShrink: "0" });
-
-    const brand = document.createElement("div");
-    addText(brand, "div", hasFindings ? "THREAT DETECTED" : "NO THREATS DETECTED", { fontSize: "16px", fontWeight: "bold", color: hasFindings ? "white" : "#e2e8f0" });
-    addText(brand, "div", "HEURISTIC SCANNER RESULTS", { marginTop: "4px", fontSize: "9px", letterSpacing: "1px", color: "#94a3b8" });
-    header.append(icon, brand);
-
-    const badgeText = hasFindings ? "ALERT" : "SAFE";
-    const badgeBg = hasFindings ? (isHighRisk ? "#4c1726" : "#4c3a17") : "#173b4c";
-    const badgeColor = hasFindings ? (isHighRisk ? "#fda4af" : "#fde68a") : "#93c5fd";
-    const badge = addText(header, "div", badgeText, { marginLeft: "auto", padding: "5px 7px", borderRadius: "5px", background: badgeBg, color: badgeColor, fontSize: "10px", fontWeight: "bold" });
-    contentArea.appendChild(header);
-
-    const averageLabel = document.createElement("div");
-    Object.assign(averageLabel.style, { borderTop: "1px solid #293449", paddingTop: "14px", marginBottom: "8px", color: "#94a3b8", fontSize: "10px", letterSpacing: "1px" });
-    averageLabel.textContent = "OVERALL RISK SCORE";
-    contentArea.appendChild(averageLabel);
-
-    const overallScore = findings.length > 0 ? Math.max(...findings.map(f => f.overallRisk)) : 0;
-    const scoreRow = document.createElement("div");
-    Object.assign(scoreRow.style, { display: "flex", alignItems: "baseline", gap: "5px", marginBottom: "8px" });
-    let scoreColor = "#60a5fa"; // blue for 0
-    if (overallScore >= 80) scoreColor = "#fb7185";
-    else if (overallScore > 0) scoreColor = "#fbbf24";
-    
-    addText(scoreRow, "span", String(overallScore), { fontSize: "38px", fontWeight: "bold", color: scoreColor });
-    addText(scoreRow, "span", "/100", { color: "#94a3b8", fontSize: "14px" });
-    contentArea.appendChild(scoreRow);
-
-    const overallTrack = document.createElement("div");
-    Object.assign(overallTrack.style, { height: "7px", borderRadius: "8px", background: "#293449", overflow: "hidden", marginBottom: "10px" });
-    const overallFill = document.createElement("div");
-    
-    let trackFillColor = "#3b82f6";
-    if (overallScore >= 80) trackFillColor = "#f43f5e";
-    else if (overallScore > 0) trackFillColor = "#f59e0b";
-    
-    Object.assign(overallFill.style, { height: "100%", width: `${Math.max(overallScore, 1)}%`, borderRadius: "8px", background: trackFillColor });
-    overallTrack.appendChild(overallFill);
-    contentArea.appendChild(overallTrack);
-
-    addText(contentArea, "div", `${findings.length} suspicious hidden text finding(s)`, { color: "#cbd5e1", fontSize: "12px", marginBottom: "16px" });
-
-    addText(contentArea, "div", "RISK BREAKDOWN", { paddingTop: "14px", borderTop: "1px solid #293449", marginBottom: "12px", color: "#94a3b8", fontSize: "10px", letterSpacing: "1px" });
-    
-    const highestHidden = findings.length > 0 ? Math.max(...findings.map(f => f.hiddenRisk)) : 0;
-    const highestInstruction = findings.length > 0 ? Math.max(...findings.map(f => f.instructionRisk)) : 0;
-    const highestUnicode = findings.length > 0 ? Math.max(...findings.map(f => f.unicodeRisk)) : 0;
-
-    makeBar(contentArea, "Hidden-text risk", highestHidden, "#f59e0b");
-    makeBar(contentArea, "Suspicious-instruction risk", highestInstruction, "#f43f5e");
-    makeBar(contentArea, "Invisible Unicode signal", highestUnicode, "#a78bfa");
-
-    if (hasFindings) {
-        addText(contentArea, "div", "WHY WAS THIS FLAGGED?", { paddingTop: "8px", borderTop: "1px solid #293449", marginBottom: "12px", color: "#94a3b8", fontSize: "10px", letterSpacing: "1px" });
-    }
-
-    findings.forEach((finding, index) => {
+    const wrapper = document.createElement("div");
+    if (isPanelOpen) {
+      const panel = document.createElement("section");
+      panel.className = "panel";
+      const head = document.createElement("div");
+      head.className = "head";
+      const title = document.createElement("span");
+      title.textContent = "NeoX security findings";
+      const close = document.createElement("button");
+      close.className = "close";
+      close.textContent = "Close";
+      close.addEventListener("click", () => { isPanelOpen = false; renderSecuritySurface(latestFindings); });
+      head.append(title, close);
+      const body = document.createElement("div");
+      body.className = "body";
+      findings.slice(0, 5).forEach(finding => {
         const card = document.createElement("div");
-        Object.assign(card.style, { padding: "12px", marginBottom: "10px", borderRadius: "8px", border: "1px solid #293449", background: "#111b2c" });
-
-        const title = document.createElement("div");
-        Object.assign(title.style, { display: "flex", justifyContent: "space-between", gap: "8px", marginBottom: "10px", fontWeight: "bold" });
-        const titleLabel = document.createElement("span");
-        titleLabel.textContent = `Finding ${index + 1} \u00B7 <${finding.tag}>`;
-        title.appendChild(titleLabel);
-        addText(title, "span", `${finding.overallRisk}/100`, { color: finding.overallRisk >= 80 ? "#fb7185" : "#fbbf24", whiteSpace: "nowrap" });
-        card.appendChild(title);
-
-        finding.reasons.forEach(reason => {
-            addText(card, "div", `• ${reason}`, { color: "#cbd5e1", fontSize: "12px", lineHeight: "1.5", marginBottom: "6px" });
-        });
-
-        const toggle = document.createElement("button");
-        toggle.textContent = "View suspicious payload";
-        Object.assign(toggle.style, { marginTop: "8px", padding: "7px 9px", background: "#263449", color: "#f8fafc", border: "1px solid #475569", borderRadius: "5px", cursor: "pointer", fontSize: "11px" });
-
-        const preview = document.createElement("pre");
-        preview.textContent = finding.text;
-        Object.assign(preview.style, { display: "none", whiteSpace: "pre-wrap", overflowWrap: "anywhere", padding: "10px", borderRadius: "6px", background: "#301923", color: "#fda4af", fontSize: "12px", marginTop: "10px" });
-
-        toggle.addEventListener("click", () => {
-            const opening = preview.style.display === "none";
-            preview.style.display = opening ? "block" : "none";
-            toggle.textContent = opening ? "Hide suspicious payload" : "View suspicious payload";
-        });
-        card.append(toggle, preview);
-
-        const reportButton = document.createElement("button");
-        reportButton.textContent = "Generate finding report";
-        Object.assign(reportButton.style, { display: "block", marginTop: "10px", padding: "8px 10px", background: "#163b4a", color: "#f8fafc", border: "1px solid #28708a", borderRadius: "5px", cursor: "pointer", fontSize: "11px" });
-
-        const reportArea = document.createElement("div");
-        reportArea.style.display = "none";
-        reportArea.style.marginTop = "10px";
-
-        const reportText = [
-            "NEOX - FINDING REPORT",
-            "================================",
-            `Timestamp (UTC): ${finding.timestamp}`,
-            `Risk score: ${finding.overallRisk}/100`,
-            `HTML element: <${finding.tag}>`,
-            "",
-            "RISK SIGNALS",
-            `Hidden-text score: ${finding.hiddenRisk}/100`,
-            `Suspicious-instruction score: ${finding.instructionRisk}/100`,
-            `Invisible-Unicode score: ${finding.unicodeRisk}/100`,
-            "",
-            "DETECTION REASONS",
-            ...finding.reasons.map(reason => `- ${reason}`),
-            "",
-            "EVIDENCE PREVIEW",
-            finding.text,
-            "",
-            "Note: Heuristic detection is not proof of malicious activity."
-        ].join("\n");
-
-        const reportBox = document.createElement("textarea");
-        reportBox.value = reportText;
-        reportBox.readOnly = true;
-        reportBox.setAttribute("aria-label", "Finding report");
-        Object.assign(reportBox.style, { display: "block", width: "100%", minHeight: "220px", boxSizing: "border-box", padding: "9px", background: "#080d18", color: "#e2e8f0", border: "1px solid #475569", borderRadius: "5px", fontSize: "11px", lineHeight: "1.5", resize: "vertical" });
-
-        const copyButton = document.createElement("button");
-        copyButton.textContent = "Copy report";
-        Object.assign(copyButton.style, { marginTop: "8px", padding: "8px 10px", background: "#166534", color: "#ffffff", border: "1px solid #22c55e", borderRadius: "5px", cursor: "pointer", fontSize: "11px" });
-
-        const copyStatus = document.createElement("div");
-        copyStatus.setAttribute("role", "status");
-        copyStatus.style.marginTop = "6px";
-        copyStatus.style.color = "#cbd5e1";
-        copyStatus.style.fontSize = "11px";
-
-        copyButton.addEventListener("click", async () => {
-            try {
-                if (navigator.clipboard && window.isSecureContext) {
-                    await navigator.clipboard.writeText(reportBox.value);
-                    copyStatus.textContent = "Report copied successfully.";
-                } else {
-                    throw new Error("Clipboard API unavailable");
-                }
-            } catch {
-                reportBox.focus();
-                reportBox.select();
-                const copied = document.execCommand("copy");
-                copyStatus.textContent = copied ? "Report copied successfully." : "Automatic copy unavailable. Select the report text and copy it manually.";
-            }
-        });
-
-        reportButton.addEventListener("click", () => {
-            const opening = reportArea.style.display === "none";
-            reportArea.style.display = opening ? "block" : "none";
-            reportButton.textContent = opening ? "Hide finding report" : "Generate finding report";
-        });
-
-        reportArea.append(reportBox, copyButton, copyStatus);
-        card.append(reportButton, reportArea);
-        contentArea.appendChild(card);
-    });
-
-    if (hasFindings) {
-        const footer = document.createElement("div");
-        Object.assign(footer.style, { color: "#94a3b8", fontSize: "10px", lineHeight: "1.5", margin: "12px 0" });
-        footer.textContent = "Scores are heuristic indicators, not proof of malicious activity.";
-        contentArea.appendChild(footer);
+        card.className = "item";
+        const severity = document.createElement("div");
+        severity.className = "sev";
+        severity.textContent = finding.severity;
+        const label = document.createElement("strong");
+        label.textContent = finding.title;
+        const detail = document.createElement("p");
+        detail.textContent = finding.evidence;
+        card.append(severity, label, detail);
+        body.appendChild(card);
+      });
+      const actions = document.createElement("div");
+      actions.className = "actions";
+      const dashboard = document.createElement("button");
+      dashboard.textContent = "Open full dashboard";
+      dashboard.addEventListener("click", () => chrome.runtime.sendMessage({ type: "NEOX_OPEN_DASHBOARD" }));
+      actions.appendChild(dashboard);
+      panel.append(head, body, actions);
+      wrapper.appendChild(panel);
     }
 
-    const trustSection = document.createElement("div");
-    Object.assign(trustSection.style, { marginTop: "24px", paddingTop: "14px", borderTop: "1px solid #293449" });
-    addText(trustSection, "div", "TRUSTED WEBSITES", { marginBottom: "8px", color: "#94a3b8", fontSize: "10px", letterSpacing: "1px" });
-    const trustList = document.createElement("div");
-    trustSection.appendChild(trustList);
+    const pill = document.createElement("button");
+    pill.className = "pill";
+    const dot = document.createElement("span");
+    dot.className = "dot";
+    const label = document.createElement("span");
+    label.textContent = "NeoX found " + findings.length + " signal" + (findings.length === 1 ? "" : "s");
+    pill.append(dot, label);
+    pill.addEventListener("click", () => { isPanelOpen = !isPanelOpen; renderSecuritySurface(latestFindings); });
+    wrapper.appendChild(pill);
+    shadow.appendChild(wrapper);
+  }
 
-    function renderTrustList() {
-        if (typeof chrome !== "undefined" && chrome.storage && chrome.storage.local) {
-            chrome.storage.local.get(["trusted_origins"], (result) => {
-                const list = result.trusted_origins || [];
-                trustList.replaceChildren();
-                if (list.length === 0) {
-                    addText(trustList, "div", "No websites are currently trusted.", { color: "#cbd5e1", fontSize: "11px" });
-                } else {
-                    list.forEach(origin => {
-                        const row = document.createElement("div");
-                        Object.assign(row.style, { display: "flex", justifyContent: "space-between", alignItems: "center", background: "#111b2c", padding: "6px 10px", marginBottom: "4px", borderRadius: "4px", border: "1px solid #293449", fontSize: "11px" });
-                        addText(row, "span", origin, { color: "#e2e8f0" });
-                        const btnRemove = document.createElement("button");
-                        btnRemove.textContent = "Remove";
-                        Object.assign(btnRemove.style, { background: "#4c1726", color: "#fb7185", border: "none", borderRadius: "3px", padding: "3px 6px", cursor: "pointer", fontSize: "10px" });
-                        btnRemove.addEventListener("click", () => {
-                            const newList = list.filter(o => o !== origin);
-                            chrome.storage.local.set({ trusted_origins: newList }, renderTrustList);
-                        });
-                        row.appendChild(btnRemove);
-                        trustList.appendChild(row);
-                    });
-                }
-            });
-        }
-    }
-    renderTrustList();
-    contentArea.appendChild(trustSection);
+  function scheduleScan() {
+    if (scanTimer) clearTimeout(scanTimer);
+    scanTimer = setTimeout(() => {
+      try { scanDocument(); } catch (error) { console.warn("NeoX page scan failed:", error); }
+    }, 450);
+  }
 
-    panel.dataset.findingsSignature = findingsSignature;
-    panel.appendChild(contentArea);
-}
-
-function runScanner() {
-    let findings = [];
-    let scannerError = false;
-
+  chrome.runtime.onMessage.addListener((message, sender, sendResponse) => {
+    if (!message || message.type !== "NEOX_GET_STATUS") return;
     try {
-        findings = scanForHiddenText();
-    } catch (e) {
-        console.error("NeoX Scanner Error:", e);
-        scannerError = true;
+      sendResponse({ ok: true, data: scanDocument() });
+    } catch (error) {
+      sendResponse({ ok: false, error: "Page scan unavailable." });
     }
+    return false;
+  });
 
-    const panel = document.getElementById(PANEL_ID);
-
-    if (scannerError) {
-        if (panel) panel.style.display = "none";
-        // Call updateMiniBadge with a special error flag
-        updateMiniBadge([], true);
-        return;
-    }
-
-    if (findings.length > 0 || (panel && panel.style.display === "flex")) {
-        showWarningPanel(findings);
-    } else {
-        if (panel) panel.style.display = "none";
-    }
-
-    updateMiniBadge(findings, false);
-    previousFindingCount = findings.length;
-}
-
-function scheduleScan() {
-    clearTimeout(scanTimer);
-    scanTimer = setTimeout(runScanner, 250);
-}
-
-function isInsidePanel(node) {
-    const el = node.nodeType === Node.ELEMENT_NODE ? node : node.parentElement;
-    return Boolean(
-        el && (el.id === PANEL_ID || el.closest("#" + PANEL_ID) || el.id === MINI_BADGE_ID || el.closest("#" + MINI_BADGE_ID))
-    );
-}
-
-setTimeout(runScanner, 1000);
-
-const observer = new MutationObserver(mutations => {
-    const shouldScan = mutations.some(mutation => {
-        if (isInsidePanel(mutation.target)) return false;
-        if (mutation.type === "attributes" || mutation.type === "characterData") return true;
-        return [...mutation.addedNodes, ...mutation.removedNodes].some(node => !isInsidePanel(node));
+  try {
+    scanDocument();
+    const observer = new MutationObserver(mutations => {
+      const relevant = mutations.some(mutation => {
+        const target = mutation.target && (mutation.target.nodeType === Node.ELEMENT_NODE ? mutation.target : mutation.target.parentElement);
+        return !target || !(target.id === UI_HOST_ID || (target.closest && target.closest("#" + UI_HOST_ID)));
+      });
+      if (relevant) scheduleScan();
     });
-    if (shouldScan) scheduleScan();
-});
-
-observer.observe(document.body, {
-    childList: true,
-    subtree: true,
-    characterData: true,
-    attributes: true,
-    attributeFilter: ["class", "style", "hidden"]
-});
+    if (document.documentElement) {
+      observer.observe(document.documentElement, {
+        subtree: true,
+        childList: true,
+        characterData: true,
+        attributes: true,
+        attributeFilter: ["class", "style", "hidden", "href", "action"]
+      });
+    }
+  } catch (error) {
+    console.warn("NeoX initialization failed:", error);
+  }
+})();

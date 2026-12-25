@@ -1,0 +1,9 @@
+<!doctype html>
+<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>NeoX Security</title><link rel="stylesheet" href="popup.css"></head>
+<body><main class="popup">
+<header class="topbar"><div class="brand-mark">N</div><div><strong>NeoX</strong><span>Browser Security</span></div><span class="version">2.0</span></header>
+<section class="hero"><div class="eyebrow">CURRENT PAGE</div><div id="page-host" class="host">Checking current page…</div><div id="status-row" class="status-row"><span id="status-dot" class="status-dot"></span><strong id="status-title">Scanning page</strong></div><p id="status-detail" class="muted">NeoX checks visible page signals locally.</p></section>
+<section class="metrics"><div class="metric"><strong id="finding-count">—</strong><span>Signals</span></div><div class="metric"><strong id="risk-score">—</strong><span>Highest score</span></div><div class="metric"><strong id="download-count">—</strong><span>Downloads logged</span></div></section>
+<section class="actions"><button id="scan-button" class="button secondary">Scan again</button><button id="block-button" class="button danger" disabled>Block this domain</button><button id="dashboard-button" class="button primary">Open security dashboard</button></section>
+<footer><span>Local analysis enabled</span><span id="block-state">No domain block applied</span></footer>
+</main><script src="popup.js"></script></body></html>

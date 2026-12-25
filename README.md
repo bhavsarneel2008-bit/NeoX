@@ -1,86 +1,69 @@
-# NeoX 🛡️
+# NeoX Security 2.0
 
-**NeoX** is a specialized cybersecurity Google Chrome Extension (Manifest V3) designed to detect covert prompt-injection attacks and adversarial instructions hidden within web pages.
+NeoX is a local-first Chrome browser-security extension. Version 2.0 replaces the original single-script prototype with a modular Manifest V3 foundation.
 
-Developed as a proof-of-concept for the hackathon, NeoX identifies stealthy payloads designed to compromise AI systems that process web content.
+## What works in this branch
 
-> **Current Status:** Final Build. Features a fully integrated heuristic scanner, a draggable floating security widget, dynamic MutationObserver rescanning, temporary visit dismissal, persistent website trust, and local forensic report generation.
+- Local URL and hostname heuristics, including punycode and selected brand-lookalike signals.
+- Detection of suspicious AI-directed instructions and invisible Unicode control characters in page text.
+- Visibility-aware analysis for hidden page content.
+- Password-form transport warnings without reading field values.
+- A caution signal when visible link text contains a hostname that differs from its destination.
+- MutationObserver-driven rescanning with debounce and node limits.
+- A Shadow DOM warning surface isolated from ordinary page styling.
+- Download metadata monitoring and warnings for executable or macro-capable file types.
+- User-managed domain blocking using Manifest V3 declarativeNetRequest.
+- Local security activity dashboard, local JSON export and locally stored findings.
+- Automated tests for the pure detection core.
 
----
+## Important limitations
 
-## 🎯 Features
+NeoX 2.0 in this branch is a **browser security foundation**, not a complete antivirus suite.
 
-*   **Heuristic Detection Engine**: Scans DOM nodes for hidden text payloads that match known adversarial prompt-injection patterns.
-*   **Stealth Analysis**: Identifies content hidden via `display: none`, `visibility: hidden`, microscopic fonts (1px), near-zero opacity, and absolute positioning off-screen.
-*   **Invisible Unicode Detection**: Flags suspicious zero-width and directional formatting characters often used to evade AI filters.
-*   **Dynamic DOM Rescanning**: Uses a `MutationObserver` to automatically scan new content injected into the page after initial load.
-*   **Draggable Floating Widget**: A non-intrusive security widget with stable risk indicators. Drag it anywhere on the viewport; position persists across refreshes.
-*   **Dashboard with Window Controls**: Minimize, Maximize/Restore, and Close. The dashboard title bar is also draggable.
-*   **Dismiss for This Visit**: Temporarily hide the interface for the current origin while the tab remains open. Detection continues in the background.
-*   **Trusted Website Management**: Persistently green-flag trusted origins. The widget is suppressed on future visits until trust is removed. Trust is stored securely in extension-isolated storage, never sent externally.
-*   **Forensic Report Generation**: Generates and copies localized incident reports containing timestamp, risk scores, extracted evidence, and detection reasoning.
+It does not currently scan downloaded file contents, replace or disable Microsoft Defender, provide kernel-level or system-wide ransomware protection, manage Windows Firewall rules, provide a VPN or encrypt all device traffic, query an external malicious URL reputation database, or guarantee that a page with no findings is safe.
 
----
+Download warnings currently use Chrome metadata and file-type indicators only. They are not antivirus scan results. See SECURITY.md.
 
-## 🏗️ Architecture
+## Install from GitHub
 
-This project is built using vanilla HTML, CSS, and JavaScript with **zero external dependencies**, ensuring maximum execution speed and security.
+1. Download the ZIP for the neox-2.0-foundation branch, or clone that branch.
+2. Extract the archive.
+3. Open chrome://extensions.
+4. Enable Developer mode.
+5. Select **Load unpacked**.
+6. Select the extracted NeoX repository folder containing manifest.json at its root.
 
-```text
-NeoX/
-├── manifest.json   # Chrome Extension configuration (Manifest V3)
-├── content.js      # Core heuristic scanner and UI injection logic
-├── demo.html       # "Northstar Digital Banking" simulated test environment
-└── README.md       # Project documentation
-```
+If Chrome cannot see manifest.json, make sure you selected the actual repository folder rather than its parent folder or a nested documentation folder.
 
-### Permissions
+The extension requires access to webpages to perform its browser analysis. Chrome does not permit extensions to inspect protected browser pages such as chrome:// pages and some store pages.
 
-| Permission | Purpose |
-| :--- | :--- |
-| `storage` | Persist the trusted-website list in extension-isolated storage (`chrome.storage.local`). Data never leaves the browser. |
+## Use
 
----
+- Open the NeoX toolbar button to inspect the current page's locally detected signals.
+- Use **Block this domain** only when you intentionally want to block that hostname and its subdomains.
+- Open the security dashboard to review stored activity, download metadata and blocked domains.
+- Remove a domain rule from the dashboard when it is no longer needed.
 
-## 🚀 Installation & Testing Instructions
+## Run tests
 
-You do not need Node.js, Python, or any third-party software.
+Node.js 18 or newer: run npm test from the repository root. No build step is required for the unpacked Chrome extension.
 
-### Step 1: Load the Extension
-1. Open Google Chrome and navigate to `chrome://extensions`.
-2. Enable the **Developer mode** toggle in the top-right corner.
-3. Click the **Load unpacked** button in the top-left corner.
-4. Select the `NeoX` folder on your computer.
+## Architecture
 
-### Step 2: Run the Simulated Test Environment
-1. Open `demo.html` in Chrome. You will see the **Northstar Digital Banking** simulated test environment.
-2. The NeoX scanner runs automatically. The dashboard appears when findings are detected.
-3. Use the title bar to **drag** the dashboard, or **minimize** it to the floating widget. The widget can also be dragged to any position.
-4. Review the heuristic scores, extracted evidence, and generate forensic reports.
-5. In the "Detection Test Lab" section of the page, click the **"Inject Dynamic Payload"** button to test the `MutationObserver`'s ability to catch delayed attacks.
-6. Use the **green shield** button to trust the current origin, or the **eye-off** button to dismiss for the current visit.
+- manifest.json — Manifest V3 configuration.
+- security-core.js — Pure detection and normalization functions.
+- content.js — Bounded DOM inspection and page warning surface.
+- service-worker.js — Local event storage, download monitoring and user-managed DNR rules.
+- popup.html, popup.css, popup.js — Compact toolbar interface.
+- dashboard.html, dashboard.css, dashboard.js — Security activity and domain management.
+- tests/ — Pure detection-core tests.
 
----
+## Roadmap
 
-## 📊 Test Results
+1. Broaden the detection corpus and validate precision/recall against benign and adversarial fixtures.
+2. Add a provider abstraction and backend-mediated reputation lookup with documented licensing and privacy controls.
+3. Build a separately installed Windows companion for documented Microsoft Defender and Windows Security integration.
+4. Add a native file-scanning workflow only after the companion, consent model, quarantine design and recovery path are independently reviewed.
+5. Run browser compatibility, performance, privacy and security testing before claiming production readiness.
 
-The included `demo.html` environment tests five distinct attack vectors. NeoX successfully catches all of them:
-
-| Test Case | Detection Vector | Result | Score |
-| :--- | :--- | :--- | :--- |
-| **Test 1** | Hidden Suspicious Instruction (`display: none`) | 🚨 Flagged | 90/100 |
-| **Test 2** | Harmless Hidden Text (`display: none`) | ⚠️ Warning | 80/100 |
-| **Test 3** | Tiny Text (`font-size: 1px`) | ⚠️ Warning | 65/100 |
-| **Test 4** | Invisible Unicode (Zero-width markers) | ⚠️ Warning | 80/100 |
-| **Test 5** | Dynamic DOM Injection (Delayed attack) | 🚨 Flagged | 90/100 |
-
----
-
-## ⚠️ Limitations
-
-*   **Heuristic Nature**: The scanner relies on heuristic rules (regex patterns and CSS style analysis). This is a strong indicator of suspicious activity but is **not definitive proof** of a malicious attack.
-*   **False Positives**: Legitimate sites using `display: none` for benign hidden text (e.g., screen-reader text) may trigger lower-risk warnings.
-*   **Shadow DOM**: The current iteration scans the primary document body but does not recursively pierce open/closed Shadow DOM boundaries.
-*   **Trusted Websites**: Trusting a website suppresses only the NeoX interface. It does not make the website safe or disable any browser security protections.
-
-
+NeoX does not claim parity with commercial endpoint security products. The goal is to build measurable, independently verifiable protection in stages.
