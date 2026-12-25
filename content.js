@@ -962,34 +962,51 @@ observer.observe(document.body, {
  */
 if (typeof chrome !== "undefined" && chrome.runtime?.onMessage) {
     chrome.runtime.onMessage.addListener((message, sender, sendResponse) => {
-        if (sender.id !== chrome.runtime.id || message?.type !== "NEOX_SCAN_PAGE") {
+        if (
+            sender.id !== chrome.runtime.id ||
+            !sender.url?.startsWith("chrome-extension://" + chrome.runtime.id + "/") ||
+            message?.type !== "NEOX_SCAN_PAGE"
+        ) {
             return false;
         }
 
-        try {
-            const hiddenFindings = scanForHiddenText().slice(0, 20).map((finding) => ({
-                tag: finding.tag,
-                hiddenRisk: finding.hiddenRisk,
-                instructionRisk: finding.instructionRisk,
-                unicodeRisk: finding.unicodeRisk,
-                overallRisk: finding.overallRisk,
-                reasons: Array.isArray(finding.reasons) ? finding.reasons.slice(0, 5) : [],
-                category: "ai-sentinel"
-            }));
-            const scamFindings = scanForScamSignals().slice(0, 10).map((finding) => ({
-                id: finding.id,
-                title: finding.title,
-                detail: finding.detail,
-                severity: finding.severity,
-                source: finding.source,
-                category: "scamshield"
-            }));
+        chrome.storage.local.get(["neoXSettings"], (stored) => {
+            if (chrome.runtime.lastError) {
+                sendResponse({ ok: false, error: "NeoX could not read its local scan settings." });
+                return;
+            }
 
-            sendResponse({ ok: true, findings: [...hiddenFindings, ...scamFindings].slice(0, 25) });
-        } catch (error) {
-            console.error("NeoX AI Sentinel page scan failed:", error);
-            sendResponse({ ok: false, error: "The local page scan could not complete." });
-        }
-        return false;
+            if (stored.neoXSettings?.pageScanEnabled === false) {
+                sendResponse({ ok: false, error: "Manual AI Sentinel scans are disabled in NeoX Settings." });
+                return;
+            }
+
+            try {
+                const hiddenFindings = scanForHiddenText().slice(0, 20).map((finding) => ({
+                    tag: finding.tag,
+                    hiddenRisk: finding.hiddenRisk,
+                    instructionRisk: finding.instructionRisk,
+                    unicodeRisk: finding.unicodeRisk,
+                    overallRisk: finding.overallRisk,
+                    reasons: Array.isArray(finding.reasons) ? finding.reasons.slice(0, 5) : [],
+                    category: "ai-sentinel"
+                }));
+                const scamFindings = scanForScamSignals().slice(0, 10).map((finding) => ({
+                    id: finding.id,
+                    title: finding.title,
+                    detail: finding.detail,
+                    severity: finding.severity,
+                    source: finding.source,
+                    category: "scamshield"
+                }));
+
+                sendResponse({ ok: true, findings: [...hiddenFindings, ...scamFindings].slice(0, 25) });
+            } catch (error) {
+                console.error("NeoX AI Sentinel page scan failed:", error);
+                sendResponse({ ok: false, error: "The local page scan could not complete." });
+            }
+        });
+
+        return true;
     });
 }
