@@ -43,32 +43,6 @@ function getUIElement(id) {
     return getUIRoot().querySelector("#" + id);
 }
 
-function safePageStorageGet(storageName, key) {
-    try {
-        return window[storageName].getItem(key);
-    } catch {
-        return null;
-    }
-}
-
-function safePageStorageSet(storageName, key, value) {
-    try {
-        window[storageName].setItem(key, String(value));
-        return true;
-    } catch {
-        return false;
-    }
-}
-
-function safePageStorageRemove(storageName, key) {
-    try {
-        window[storageName].removeItem(key);
-        return true;
-    } catch {
-        return false;
-    }
-}
-
 let isPanelDismissed = false;
 let isPanelMaximized = false;
 let previousFindingCount = 0;
@@ -344,7 +318,7 @@ function getHiddenEvidence(el) {
         if (evidence && (!best || evidence.score > best.score)) {
             best = evidence;
         }
-        current = current.parentElement;
+        current = current.parentElement || current.getRootNode?.().host || null;
     }
     return best;
 }
@@ -392,29 +366,50 @@ function analyzeHiddenText(el) {
     };
 }
 
-function collectElementsIncludingOpenShadowRoots(root, limit = 6000) {
+const observedShadowRoots = new WeakSet();
+
+function observeOpenShadowRoot(shadowRoot) {
+    if (!shadowRoot || observedShadowRoots.has(shadowRoot)) return;
+    observedShadowRoots.add(shadowRoot);
+    const shadowObserver = new MutationObserver(() => scheduleScan());
+    shadowObserver.observe(shadowRoot, {
+        childList: true,
+        subtree: true,
+        characterData: true,
+        attributes: true,
+        attributeFilter: ["class", "style", "hidden"]
+    });
+}
+
+function collectElementsIncludingOpenShadowRoots(root, limit = MAX_SCAN_ELEMENTS) {
     const collected = [];
     const visitedRoots = new Set();
+    const pendingRoots = [root];
+    let processedRoots = 0;
 
-    function visit(currentRoot) {
-        if (!currentRoot || visitedRoots.has(currentRoot) || collected.length >= limit) return;
+    while (pendingRoots.length > 0 && collected.length < limit && processedRoots < limit) {
+        const currentRoot = pendingRoots.shift();
+        if (!currentRoot || visitedRoots.has(currentRoot)) continue;
         visitedRoots.add(currentRoot);
+        processedRoots += 1;
 
-        let elements = [];
+        let walker;
         try {
-            elements = currentRoot.querySelectorAll ? currentRoot.querySelectorAll("*") : [];
+            walker = document.createTreeWalker(currentRoot, NodeFilter.SHOW_ELEMENT);
         } catch {
-            return;
+            continue;
         }
 
-        for (const element of elements) {
-            if (collected.length >= limit) break;
+        let element;
+        while (collected.length < limit && (element = walker.nextNode())) {
             collected.push(element);
-            if (element.shadowRoot) visit(element.shadowRoot);
+            if (element.shadowRoot && !visitedRoots.has(element.shadowRoot)) {
+                observeOpenShadowRoot(element.shadowRoot);
+                pendingRoots.push(element.shadowRoot);
+            }
         }
     }
 
-    visit(root);
     return collected;
 }
 
@@ -686,18 +681,33 @@ function showWarningPanel(findings) {
     btnTrust.title = "Trust this website";
     btnTrust.innerHTML = `<svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="#22c55e" stroke-width="2"><path d="M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10z"></path><path d="M9 12l2 2 4-4"></path></svg>`;
     btnTrust.addEventListener("click", () => {
-        if (typeof chrome !== "undefined" && chrome.storage && chrome.storage.local) {
-            chrome.storage.local.get(["trusted_origins"], (result) => {
-                let list = result.trusted_origins || [];
-                if (!list.includes(window.location.origin)) {
-                    list.push(window.location.origin);
-                    chrome.storage.local.set({ trusted_origins: list }, () => {
-                        isOriginTrusted = true;
-                        hideAllUI();
-                    });
+        if (typeof chrome === "undefined" || !chrome.storage?.local) return;
+        chrome.storage.local.get(["trusted_origins"], (result) => {
+            if (chrome.runtime.lastError) {
+                console.warn("NeoX could not read trusted websites:", chrome.runtime.lastError.message);
+                return;
+            }
+            const list = normalizeTrustedOrigins(result.trusted_origins);
+            if (list.includes(window.location.origin)) {
+                isOriginTrusted = true;
+                hideAllUI();
+                return;
+            }
+            if (list.length >= 500) {
+                btnTrust.disabled = true;
+                btnTrust.title = "Trusted website list is full (500 maximum)";
+                return;
+            }
+            list.push(window.location.origin);
+            chrome.storage.local.set({ trusted_origins: list }, () => {
+                if (chrome.runtime.lastError) {
+                    console.warn("NeoX could not save trusted website:", chrome.runtime.lastError.message);
+                    return;
                 }
+                isOriginTrusted = true;
+                hideAllUI();
             });
-        }
+        });
     });
 
     const btnDismissVisit = document.createElement("button");
@@ -705,7 +715,6 @@ function showWarningPanel(findings) {
     btnDismissVisit.title = "Dismiss for this visit";
     btnDismissVisit.innerHTML = `<svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M17.94 17.94A10.07 10.07 0 0 1 12 20c-7 0-11-8-11-8a18.45 18.45 0 0 1 5.06-5.94M9.9 4.24A9.12 9.12 0 0 1 12 4c7 0 11 8 11 8a18.5 18.5 0 0 1-2.16 3.19m-6.72-1.07a3 3 0 1 1-4.24-4.24"></path><line x1="1" y1="1" x2="23" y2="23"></line></svg>`;
     btnDismissVisit.addEventListener("click", () => {
-        isVisitDismissed = true;
         isVisitDismissed = true;
         hideAllUI();
     });
@@ -955,8 +964,16 @@ function showWarningPanel(findings) {
                         btnRemove.textContent = "Remove";
                         Object.assign(btnRemove.style, { background: "#4c1726", color: "#fb7185", border: "none", borderRadius: "3px", padding: "3px 6px", cursor: "pointer", fontSize: "10px" });
                         btnRemove.addEventListener("click", () => {
-                            const newList = list.filter(o => o !== origin);
-                            chrome.storage.local.set({ trusted_origins: newList }, renderTrustList);
+                            const newList = normalizeTrustedOrigins(list).filter(o => o !== origin);
+                            chrome.storage.local.set({ trusted_origins: newList }, () => {
+                                if (chrome.runtime.lastError) {
+                                    console.warn("NeoX could not update trusted websites:", chrome.runtime.lastError.message);
+                                    return;
+                                }
+                                if (origin === window.location.origin) isOriginTrusted = false;
+                                renderTrustList();
+                                if (origin === window.location.origin) scheduleScan();
+                            });
                         });
                         row.appendChild(btnRemove);
                         trustList.appendChild(row);
