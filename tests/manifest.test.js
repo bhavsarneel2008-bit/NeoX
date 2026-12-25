@@ -40,3 +40,11 @@ test("ScamShield analyzer loads before the page content script", () => {
   assert.ok(entry.js.indexOf("security/scam-analyzer.js") < entry.js.indexOf("content.js"));
   assert.ok(existsSync(resolve(root, "security/scam-analyzer.js")));
 });
+
+test("options page is declared and all option assets exist", () => {
+  assert.equal(manifest.options_ui.page, "options.html");
+  assert.equal(manifest.options_ui.open_in_tab, true);
+  for (const path of ["options.html", "options.css", "options.js"]) {
+    assert.ok(existsSync(resolve(root, path)), "Missing options asset: " + path);
+  }
+});
