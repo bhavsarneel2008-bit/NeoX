@@ -188,11 +188,14 @@ function renderEvents(events) {
     main.className = "item-main";
     const title = document.createElement("div");
     title.className = "item-title";
-    title.textContent = "Chrome warning: " + (event.danger || "dangerous download");
+    title.textContent = event.title || "Chrome download warning";
     const meta = document.createElement("div");
     meta.className = "item-meta";
-    meta.textContent = (event.origin || "Unknown source") + " · ." + (event.fileExtension || "unknown");
-    main.append(title, meta);
+    meta.textContent = (event.origin || "Unknown source") + " · ." + (event.fileExtension || "unknown") + " · " + (event.currentDangerState || event.danger || "unknown");
+    const detail = document.createElement("div");
+    detail.className = "item-meta";
+    detail.textContent = event.message || "Chrome supplied a download warning. NeoX has not scanned file contents.";
+    main.append(title, meta, detail);
     row.appendChild(main);
     downloadList.appendChild(row);
   }
