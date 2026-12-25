@@ -6,7 +6,9 @@ import {
   chooseRuleId,
   isNeoXRuleId,
   buildBlockRule,
-  MAX_BLOCKED_DOMAINS
+  MAX_BLOCKED_DOMAINS,
+  isPublicSuffix,
+  getPublicSuffixLabelCount
 } from "../security/domain-blocklist.js";
 
 test("normalizes HTTPS URLs to their ASCII hostname", () => {
@@ -70,4 +72,48 @@ test("block rules match the exact domain and its subdomains", () => {
 
 test("blocklist safety cap is explicit", () => {
   assert.equal(MAX_BLOCKED_DOMAINS, 1000);
+});
+
+test("rejects ICANN public suffixes and multi-label public suffixes", () => {
+  for (const domain of ["com", "co.uk", "org.in", "co.in", "com.au"]) {
+    assert.equal(isPublicSuffix(domain), true, domain);
+    assert.throws(() => normalizeDomain(domain), /public suffix/i);
+  }
+});
+
+test("rejects private hosted-service suffixes to avoid tenant-wide blocking", () => {
+  for (const domain of ["github.io", "blogspot.com", "appspot.com", "vercel.app"]) {
+    assert.equal(isPublicSuffix(domain), true, domain);
+    assert.throws(() => normalizeDomain(domain), /public suffix/i);
+  }
+});
+
+test("allows registrable domains beneath ICANN and private suffixes", () => {
+  for (const domain of ["example.com", "example.co.uk", "myblog.github.io", "shop.blogspot.com"]) {
+    assert.equal(isPublicSuffix(domain), false, domain);
+    assert.equal(normalizeDomain(domain), domain);
+  }
+});
+
+test("handles PSL wildcard and exception rules", () => {
+  assert.equal(isPublicSuffix("a.ck"), true);
+  assert.throws(() => normalizeDomain("a.ck"), /public suffix/i);
+  assert.equal(isPublicSuffix("www.ck"), false);
+  assert.equal(normalizeDomain("www.ck"), "www.ck");
+  assert.equal(getPublicSuffixLabelCount("city.kawasaki.jp"), 2);
+  assert.equal(isPublicSuffix("city.kawasaki.jp"), false);
+  assert.equal(isPublicSuffix("a.kawasaki.jp"), true);
+  assert.equal(isPublicSuffix("kawasaki.jp"), false);
+});
+
+test("rejects explicit default ports before URL parser normalizes them away", () => {
+  assert.throws(() => normalizeDomain("example.com:443"), /port/i);
+  assert.throws(() => normalizeDomain("https://example.com:443/"), /port/i);
+  assert.throws(() => normalizeDomain("http://example.com:80/"), /port/i);
+});
+
+test("normalizes IDNs before applying public-suffix checks", () => {
+  const normalized = normalizeDomain("bücher.example");
+  assert.match(normalized, /^xn--/);
+  assert.equal(isPublicSuffix(normalized), false);
 });
