@@ -25,6 +25,7 @@
       ],
       "js": [
         "security/scam-analyzer.js",
+        "security/trusted-origins.js",
         "content.js"
       ],
       "run_at": "document_idle"
