@@ -15,12 +15,12 @@ This document distinguishes implemented code from planned work. A checked item s
 
 | Capability | Status | Evidence / limitation |
 |---|---|---|
-| Manifest V3 service worker | Implemented, runtime verification pending | `background.js` |
-| Local URL heuristic analysis | Implemented, tests written; test execution pending | `security/url-analyzer.js` |
-| User-managed domain blocking | Implemented, browser verification pending | DNR dynamic rules in `background.js` |
-| Chrome download danger-state history | Implemented, browser verification pending | `downloads.onCreated/onChanged` |
-| NeoX Shield popup | Implemented, browser verification pending | `popup.html/css/js` |
-| Bounded local event history | Implemented, runtime verification pending | Chrome local storage |
+| Manifest V3 service worker | Implemented, CI syntax-verified; Chrome runtime verification pending | `background.js` |
+| Local URL heuristic analysis | Implemented and unit-tested; Chrome behavior verification pending | `security/url-analyzer.js` |
+| User-managed domain blocking | Implemented and manager-tested; Chrome behavior verification pending | `security/blocklist-manager.js` |
+| Chrome download danger-state history | Implemented and classifier-tested; Chrome event verification pending | `security/download-classifier.js` and `background.js` |
+| NeoX Shield popup and options page | Implemented, scripts CI-checked; Chrome UI verification pending | `popup.html/css/js`, `options.html/css/js` |
+| Bounded local event history and settings | Implemented, API behavior runtime verification pending | Chrome local storage |
 | Architecture documentation | Implemented | `docs/ARCHITECTURE.md` |
 | Threat model | Implemented | `docs/THREAT_MODEL.md` |
 
@@ -32,7 +32,7 @@ This document distinguishes implemented code from planned work. A checked item s
 - [ ] Phishing and fake login detection.
 - [ ] Public Suffix List-based registrable-domain analysis.
 - [ ] Expanded brand impersonation analysis with maintained data.
-- [ ] ScamShield with evidence-based detection.
+- [x] Initial local ScamShield heuristics for urgency/credential/payment pressure and password-form destinations (advisory only; broader evaluation still required).
 - [ ] Better redirect and navigation protection.
 - [ ] PrivacyGuard with configurable tracker rules.
 - [ ] CredentialGuard without password collection.
@@ -62,8 +62,9 @@ This document distinguishes implemented code from planned work. A checked item s
 
 ## Phase 5 — Release gates
 
-- [ ] Run Node unit tests.
-- [ ] Validate manifest and extension package.
+- [x] Run Node unit tests in GitHub Actions.
+- [x] Build and upload a clean extension package in GitHub Actions.
+- [ ] Install unpacked extension in a clean Chrome profile and verify runtime behavior.
 - [ ] Install unpacked extension in a clean Chrome profile.
 - [ ] Test user-managed block and unblock.
 - [ ] Verify download danger-state event handling.
