@@ -4,7 +4,6 @@ on:
   push:
     branches:
       - main
-      - neox/2.0-foundation
   pull_request:
     branches:
       - main
@@ -26,10 +25,10 @@ jobs:
         run: npm test
       - name: Build clean Chrome extension package
         run: npm run build
-      - name: Upload installable NeoX Shield package
+      - name: Upload installable NeoX package
         uses: actions/upload-artifact@v4
         with:
-          name: NeoX-Shield-2.0.0
-          path: dist/neox-shield/
+          name: NeoX-2.0.0
+          path: dist/neox/
           if-no-files-found: error
           retention-days: 14
