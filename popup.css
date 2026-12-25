@@ -98,3 +98,7 @@ button { cursor: pointer; }
 .footer-dot { width: 6px; height: 6px; border-radius: 50%; background: var(--green); box-shadow: 0 0 8px #40d6a0; }
 .version { margin-left: auto; font-variant-numeric: tabular-nums; }
 .sr-only { position: absolute; width: 1px; height: 1px; padding: 0; margin: -1px; overflow: hidden; clip: rect(0,0,0,0); white-space: nowrap; border: 0; }
+
+.scan-button { margin-top: 9px; }
+.ai-finding { align-items: flex-start; }
+.ai-score { color: var(--amber); font-size: 10px; font-weight: 800; white-space: nowrap; }
