@@ -1,8 +1,8 @@
 {
   "manifest_version": 3,
-  "name": "NeoX Shield",
+  "name": "NeoX",
   "version": "2.0.0",
-  "description": "Local-first browser security foundation with user-managed blocking, URL risk indicators and download danger alerts.",
+  "description": "NeoX — local-first browser security with heuristic prompt-injection detection, URL risk indicators, scam signals and user-managed blocking.",
   "permissions": [
     "storage",
     "activeTab",
@@ -14,7 +14,7 @@
     "type": "module"
   },
   "action": {
-    "default_title": "Open NeoX Shield",
+    "default_title": "Open NeoX",
     "default_popup": "popup.html"
   },
   "content_scripts": [
