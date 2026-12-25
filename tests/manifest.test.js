@@ -6,11 +6,12 @@ import { resolve } from "node:path";
 const root = process.cwd();
 const manifest = JSON.parse(readFileSync(resolve(root, "manifest.json"), "utf8"));
 
-test("manifest is version 3 and has the NeoX Shield action", () => {
+test("Manifest V3 identifies the existing NeoX product", () => {
   assert.equal(manifest.manifest_version, 3);
-  assert.equal(manifest.name, "NeoX Shield");
+  assert.equal(manifest.name, "NeoX");
   assert.equal(manifest.version, "2.0.0");
   assert.equal(manifest.action.default_popup, "popup.html");
+  assert.equal(manifest.action.default_title, "Open NeoX");
 });
 
 test("declared extension files exist", () => {
@@ -21,7 +22,7 @@ test("declared extension files exist", () => {
   }
 });
 
-test("required permissions for the implemented foundation are declared", () => {
+test("required permissions for NeoX browser protections are declared", () => {
   for (const permission of ["storage", "activeTab", "declarativeNetRequest", "downloads"]) {
     assert.ok(manifest.permissions.includes(permission), "Missing permission: " + permission);
   }
@@ -41,7 +42,7 @@ test("ScamShield analyzer loads before the page content script", () => {
   assert.ok(existsSync(resolve(root, "security/scam-analyzer.js")));
 });
 
-test("options page is declared and all option assets exist", () => {
+test("NeoX options page is declared and all assets exist", () => {
   assert.equal(manifest.options_ui.page, "options.html");
   assert.equal(manifest.options_ui.open_in_tab, true);
   for (const path of ["options.html", "options.css", "options.js"]) {
