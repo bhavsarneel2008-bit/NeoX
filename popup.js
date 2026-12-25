@@ -71,6 +71,70 @@ function renderAnalysis(analysis) {
   }
 }
 
+
+function renderAiFindings(response) {
+  const list = byId("aiFindingList");
+  const count = byId("aiFindingCount");
+  list.replaceChildren();
+
+  if (!response || !response.ok) {
+    count.textContent = "—";
+    addEmpty(list, response?.error || "This page does not currently expose the NeoX content scanner.");
+    return;
+  }
+
+  const findings = Array.isArray(response.findings) ? response.findings : [];
+  count.textContent = String(findings.length);
+
+  if (!findings.length) {
+    addEmpty(list, "No hidden instruction-like findings were returned by the local heuristic scan.");
+    return;
+  }
+
+  for (const finding of findings.slice(0, 5)) {
+    const row = document.createElement("li");
+    row.className = "item-row ai-finding";
+    const main = document.createElement("div");
+    main.className = "item-main";
+
+    const title = document.createElement("div");
+    title.className = "item-title";
+    title.textContent = (finding.reasons || []).join(" · ") || "Suspicious hidden content";
+
+    const meta = document.createElement("div");
+    meta.className = "item-meta";
+    meta.textContent = "Element: " + (finding.tag || "unknown") + " · heuristic finding";
+
+    main.append(title, meta);
+
+    const score = document.createElement("span");
+    score.className = "ai-score";
+    score.textContent = Number.isFinite(finding.overallRisk) ? finding.overallRisk + "/100" : "—";
+
+    row.append(main, score);
+    list.appendChild(row);
+  }
+}
+
+async function scanAiPage(tabId) {
+  const button = byId("scanPageButton");
+  button.disabled = true;
+  button.textContent = "Scanning locally…";
+
+  try {
+    const response = await chrome.tabs.sendMessage(tabId, { type: "NEOX_SCAN_PAGE" });
+    renderAiFindings(response);
+  } catch {
+    renderAiFindings({
+      ok: false,
+      error: "NeoX could not message its content scanner on this tab. Restricted browser pages cannot be scanned."
+    });
+  } finally {
+    button.disabled = false;
+    button.textContent = "Scan page content";
+  }
+}
+
 function renderBlocked(domains) {
   const list = byId("blockedList");
   list.replaceChildren();
@@ -178,6 +242,13 @@ async function refresh() {
     showMessage(stateResponse?.error || "Could not load NeoX state.", true);
   }
 }
+
+
+byId("scanPageButton").addEventListener("click", async () => {
+  const tabs = await chrome.tabs.query({ active: true, currentWindow: true });
+  if (Number.isInteger(tabs[0]?.id)) await scanAiPage(tabs[0].id);
+  else renderAiFindings({ ok: false, error: "No active browser tab is available." });
+});
 
 byId("refreshButton").addEventListener("click", () => {
   void refresh().catch((error) => showMessage(error.message, true));
