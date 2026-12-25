@@ -16,10 +16,18 @@ async function ensureDefaults() {
   if (!Array.isArray(current.blockedDomains)) defaults.blockedDomains = [];
   if (!Array.isArray(current.securityEvents)) defaults.securityEvents = [];
   if (!Number.isInteger(current.unreadDownloadAlerts)) defaults.unreadDownloadAlerts = 0;
-  if (!current.neoXSettings || typeof current.neoXSettings !== "object") {
-    defaults.neoXSettings = { localUrlAnalysis: true, downloadAlerts: true };
+  const existingSettings = current.neoXSettings && typeof current.neoXSettings === "object"
+    ? current.neoXSettings
+    : {};
+  defaults.neoXSettings = {
+    localUrlAnalysis: existingSettings.localUrlAnalysis !== false,
+    downloadAlerts: existingSettings.downloadAlerts !== false,
+    pageScanEnabled: existingSettings.pageScanEnabled !== false
+  };
+  if (JSON.stringify(defaults.neoXSettings) !== JSON.stringify(existingSettings) ||
+      Object.keys(defaults).some((key) => key !== "neoXSettings")) {
+    await chrome.storage.local.set(defaults);
   }
-  if (Object.keys(defaults).length) await chrome.storage.local.set(defaults);
 }
 
 const blocklistManager = createBlocklistManager({
@@ -67,6 +75,9 @@ async function removeBlockedDomain(input) {
 }
 
 async function handleDangerousDownload(downloadId, danger, createdItem = null) {
+  const preference = await chrome.storage.local.get(["neoXSettings"]);
+  if (preference.neoXSettings?.downloadAlerts === false) return;
+
   let origin = "Unknown source";
   let extension = "unknown";
   try {
@@ -212,8 +223,23 @@ chrome.runtime.onMessage.addListener((message, sender, sendResponse) => {
           }
         };
       }
-      case "NEOX_ANALYZE_URL":
+      case "NEOX_ANALYZE_URL": {
+        await ensureDefaults();
+        const preference = await chrome.storage.local.get(["neoXSettings"]);
+        if (preference.neoXSettings?.localUrlAnalysis === false) {
+          return {
+            ok: true,
+            analysis: {
+              status: "disabled",
+              summary: "Local URL analysis is disabled in NeoX settings.",
+              assessmentType: "disabled-by-user",
+              reputationChecked: false,
+              signals: []
+            }
+          };
+        }
         return { ok: true, analysis: analyzeUrl(message.url) };
+      }
       case "NEOX_BLOCK_DOMAIN":
         return await addBlockedDomain(message.domain);
       case "NEOX_UNBLOCK_DOMAIN":
@@ -223,8 +249,25 @@ chrome.runtime.onMessage.addListener((message, sender, sendResponse) => {
         await updateDangerBadge(0);
         return { ok: true };
       case "NEOX_CLEAR_EVENTS":
-        await chrome.storage.local.set({ securityEvents: [] });
+        await chrome.storage.local.set({ securityEvents: [], unreadDownloadAlerts: 0 });
+        await updateDangerBadge(0);
         return { ok: true };
+      case "NEOX_UPDATE_SETTINGS": {
+        const updates = message.settings;
+        const allowedKeys = new Set(["localUrlAnalysis", "downloadAlerts", "pageScanEnabled"]);
+        if (!updates || typeof updates !== "object" || Array.isArray(updates)) {
+          return { ok: false, error: "Invalid settings payload." };
+        }
+        const keys = Object.keys(updates);
+        if (keys.length === 0 || keys.some((key) => !allowedKeys.has(key) || typeof updates[key] !== "boolean")) {
+          return { ok: false, error: "Only supported boolean NeoX settings can be updated." };
+        }
+        await ensureDefaults();
+        const stored = await chrome.storage.local.get(["neoXSettings"]);
+        const settings = { ...stored.neoXSettings, ...updates };
+        await chrome.storage.local.set({ neoXSettings: settings });
+        return { ok: true, settings };
+      }
       default:
         return { ok: false, error: "Unknown NeoX message type." };
     }
