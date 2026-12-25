@@ -102,3 +102,5 @@ button { cursor: pointer; }
 .scan-button { margin-top: 9px; }
 .ai-finding { align-items: flex-start; }
 .ai-score { color: var(--amber); font-size: 10px; font-weight: 800; white-space: nowrap; }
+
+.header-actions { display: flex; align-items: center; gap: 7px; }
