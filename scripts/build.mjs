@@ -19,7 +19,8 @@ const runtimeFiles = [
   "security/download-classifier.js",
   "security/domain-blocklist.js",
   "security/blocklist-manager.js",
-  "security/scam-analyzer.js"
+  "security/scam-analyzer.js",
+  "security/trusted-origins.js"
 ];
 
 const manifest = JSON.parse(await readFile(join(root, "manifest.json"), "utf8"));
