@@ -33,6 +33,21 @@ test("detects invisible Unicode control characters", () => {
   assert.ok(findings.some(item => item.category === "unicode-evasion"));
 });
 
+test("flags high-pressure payment language as a caution signal", () => {
+  const findings = core.analyzeScamText("URGENT: Act now within 30 minutes or your account will be blocked. Pay by UPI or bank transfer.");
+  assert.ok(findings.some(item => item.category === "scam-pressure"));
+});
+
+test("does not flag normal informational payment content as a scam", () => {
+  const findings = core.analyzeScamText("This guide explains how bank transfers and UPI payments work.");
+  assert.equal(findings.length, 0);
+});
+
+test("flags urgent requests for OTP information", () => {
+  const findings = core.analyzeScamText("Act immediately and reply with your OTP to avoid account suspension.");
+  assert.ok(findings.some(item => item.category === "credential-pressure"));
+});
+
 test("flags executable downloads without claiming they were scanned", () => {
   const findings = core.analyzeDownload("invoice.exe", "safe");
   assert.ok(findings.some(item => item.category === "download"));

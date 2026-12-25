@@ -126,6 +126,8 @@
       }
       analyzeForms(findings);
       analyzeLinks(findings);
+      const visibleText = (document.body.innerText || "").slice(0, 12000);
+      for (const finding of CORE.analyzeScamText(visibleText)) addFinding(findings, finding);
     }
 
     latestFindings = findings.slice(0, MAX_FINDINGS);
