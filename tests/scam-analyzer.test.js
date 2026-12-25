@@ -56,5 +56,5 @@ test("same-origin password form does not create a cross-origin finding", () => {
 });
 
 test("no password form and neutral content produce no findings", () => {
-  assert.deepEqual(analyze({ visibleText: "Welcome to our website.", forms: [] }), []);
+  assert.equal(analyze({ visibleText: "Welcome to our website.", forms: [] }).length, 0);
 });
