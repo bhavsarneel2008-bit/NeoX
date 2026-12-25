@@ -99,11 +99,11 @@ function renderAiFindings(response) {
 
     const title = document.createElement("div");
     title.className = "item-title";
-    title.textContent = (finding.reasons || []).join(" · ") || "Suspicious hidden content";
+    title.textContent = (finding.reasons || []).join(" · ") || finding.title || "Suspicious hidden content";
 
     const meta = document.createElement("div");
     meta.className = "item-meta";
-    meta.textContent = "Element: " + (finding.tag || "unknown") + " · heuristic finding";
+    meta.textContent = finding.tag ? "Element: " + finding.tag + " · heuristic finding" : (finding.detail || finding.source || "Heuristic finding");
 
     main.append(title, meta);
 
