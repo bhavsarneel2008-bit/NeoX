@@ -39,6 +39,16 @@ test("flags executable downloads without claiming they were scanned", () => {
   assert.match(findings[0].evidence, /has not scanned the file contents/i);
 });
 
+test("does not treat an unavailable browser danger classification as confirmed malware", () => {
+  const findings = core.analyzeDownload("archive.zip", "not-classified");
+  assert.equal(findings.length, 0);
+});
+
+test("treats Chrome malware danger classifications as high risk", () => {
+  const findings = core.analyzeDownload("payload.exe", "url");
+  assert.equal(findings[0].severity, "high");
+});
+
 test("summarizes maximum score without averaging away the strongest signal", () => {
   const summary = core.summarize([{ score: 24 }, { score: 91 }]);
   assert.equal(summary.score, 91);

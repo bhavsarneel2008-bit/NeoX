@@ -142,7 +142,10 @@ chrome.runtime.onMessage.addListener((message, sender, sendResponse) => {
           if (!domain) throw new Error("Enter a valid hostname, such as example.com.");
           const current = await chrome.storage.local.get("blockedDomains");
           const blocked = Array.isArray(current.blockedDomains) ? current.blockedDomains : [];
-          if (!blocked.includes(domain)) blocked.push(domain);
+          if (!blocked.includes(domain)) {
+            if (blocked.length >= MAX_USER_BLOCKS) throw new Error("The NeoX blocklist is full (100 domains). Remove a rule before adding another.");
+            blocked.push(domain);
+          }
           await updateBlockedDomains(blocked);
           sendResponse({ ok: true, domain });
           break;

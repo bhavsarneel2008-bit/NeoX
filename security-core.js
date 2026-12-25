@@ -157,7 +157,7 @@
     const browserDanger = String(danger || "").toLowerCase();
     const findings = [];
 
-    if (browserDanger && browserDanger !== "safe" && browserDanger !== "accepted") {
+    if (["file", "url", "content", "uncommon", "host", "unwanted"].includes(browserDanger)) {
       findings.push(makeFinding(
         "download", "Chrome marked this download as dangerous", "high", 88, 0.9,
         "Chrome download danger classification: " + browserDanger,

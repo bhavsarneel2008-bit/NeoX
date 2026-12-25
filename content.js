@@ -91,7 +91,12 @@
       const displayed = match[0].replace(/^https?:\/\//i, "").replace(/\/$/, "").toLowerCase();
       let target;
       try { target = new URL(anchor.href).hostname.toLowerCase(); } catch (_) { continue; }
-      if (displayed !== target && !target.endsWith("." + displayed)) {
+      const normalizedDisplayed = displayed.replace(/^www\\./, "");
+      const normalizedTarget = target.replace(/^www\\./, "");
+      const sameVisibleSite = normalizedDisplayed === normalizedTarget ||
+        normalizedTarget.endsWith("." + normalizedDisplayed) ||
+        normalizedDisplayed.endsWith("." + normalizedTarget);
+      if (!sameVisibleSite) {
         addFinding(findings, CORE.makeFinding(
           "link-mismatch", "Displayed link differs from destination", "medium", 66, 0.71,
           "The visible text suggests " + displayed + " but the link destination is " + target + ".",
