@@ -1,82 +1,74 @@
-# NeoX 2.0 Roadmap and Capability Register
+# NeoX 2.0 Roadmap
 
-This document distinguishes implemented code from planned work. A checked item should be changed to verified only after the stated evidence exists.
+This roadmap tracks the integrated NeoX Chrome extension and its future Windows companion. Implemented means code and automated tests exist; browser runtime verification is tracked separately.
 
-## Phase 0 — Repository and architecture
+## Phase 0 — Unified NeoX product
 
-- [x] Inspect current repository tree and Manifest V3 configuration.
-- [x] Preserve the original prompt-injection scanner as the starting AI Sentinel module.
-- [x] Create a separate development branch.
-- [x] Add architecture and threat-model documents.
-- [ ] Complete independent security review of the legacy content script.
-- [ ] Remove or archive obsolete backup files after reviewing provenance and release impact.
+- [x] Preserve the original AI Sentinel prompt-injection scanner as the core.
+- [x] Integrate URL analysis, ScamShield signals, download alerts and user-managed domain blocking into the same extension.
+- [x] Use a single NeoX identity, manifest, popup, settings page, storage namespace and package.
+- [x] Add architecture and threat-model documentation.
+- [x] Add Node.js tests and GitHub Actions checks.
+- [x] Add a clean extension build at `dist/neox`.
+- [ ] Complete an independent security review of the legacy content script and on-page UI.
 
 ## Phase 1 — Browser foundation
 
 | Capability | Status | Evidence / limitation |
 |---|---|---|
-| Manifest V3 service worker | Implemented, CI syntax-verified; Chrome runtime verification pending | `background.js` |
-| Local URL heuristic analysis | Implemented and unit-tested; Chrome behavior verification pending | `security/url-analyzer.js` |
-| User-managed domain blocking | Implemented and manager-tested; Chrome behavior verification pending | `security/blocklist-manager.js` |
-| Chrome download danger-state history | Implemented and classifier-tested; Chrome event verification pending | `security/download-classifier.js` and `background.js` |
-| NeoX popup and options page | Implemented, scripts CI-checked; Chrome UI verification pending | `popup.html/css/js`, `options.html/css/js` |
-| Bounded local event history and settings | Implemented, API behavior runtime verification pending | Chrome local storage |
-| Architecture documentation | Implemented | `docs/ARCHITECTURE.md` |
-| Threat model | Implemented | `docs/THREAT_MODEL.md` |
+| Manifest V3 service worker | Implemented; CI syntax-verified, Chrome runtime verification pending | `background.js` |
+| Existing AI Sentinel | Retained and popup-integrated; browser regression verification pending | `content.js` |
+| Local URL indicators | Implemented and unit-tested; heuristic only | `security/url-analyzer.js` |
+| Initial ScamShield indicators | Implemented and unit-tested; advisory patterns only | `security/scam-analyzer.js` |
+| User-managed domain blocking | Implemented and manager-tested; Chrome DNR runtime verification pending | `security/blocklist-manager.js` |
+| Chrome download danger-state alerts | Implemented and classifier-tested; no independent file scan | `security/download-classifier.js` |
+| Unified NeoX popup and options | Implemented; Chrome UI verification pending | `popup.*`, `options.*` |
+| Local settings and bounded event history | Implemented; browser runtime verification pending | Chrome local storage |
+| Clean extension packaging | Implemented and GitHub Actions-verified | `scripts/build.mjs` |
 
-## Phase 2 — Threat intelligence and advanced browser protection
+## Phase 2 — Stronger browser protection
 
-- [ ] Provider abstraction for URL reputation.
-- [ ] Commercial-use-compatible reputation provider configuration where applicable.
-- [ ] Threat feed signature and freshness validation.
-- [ ] Phishing and fake login detection.
-- [ ] Public Suffix List-based registrable-domain analysis.
-- [ ] Expanded brand impersonation analysis with maintained data.
-- [x] Initial local ScamShield heuristics for urgency/credential/payment pressure and password-form destinations (advisory only; broader evaluation still required).
-- [ ] Better redirect and navigation protection.
-- [ ] PrivacyGuard with configurable tracker rules.
-- [ ] CredentialGuard without password collection.
-- [ ] AI Sentinel regression tests and false-positive dataset.
-- [ ] Open Shadow DOM analysis.
-- [ ] Safe download metadata and file reputation checks.
+- [ ] Live URL/domain reputation provider abstraction.
+- [ ] Maintained threat feeds with signature and freshness validation.
+- [ ] Public Suffix List-based registered-domain parsing.
+- [ ] Stronger phishing and fake-login detection with measured false-positive rates.
+- [ ] Broader ScamShield evaluation and evidence-backed classifiers.
+- [ ] AI Sentinel regression corpus, false-positive/false-negative evaluation and open Shadow DOM coverage.
+- [ ] Redirect/navigation protection.
+- [ ] Configurable tracker and privacy rules.
+- [ ] Safe download reputation checks.
+- [ ] Browser runtime tests across supported Chrome versions.
 
 ## Phase 3 — Windows companion
 
-- [ ] Native Messaging host with a strict message schema.
-- [ ] Host identity and extension-origin verification.
-- [ ] Read-only Windows Defender posture reporting.
-- [ ] Read-only Windows Firewall posture reporting.
-- [ ] Supported Microsoft Defender scan requests with explicit user action.
-- [ ] Local file scanning integration and actual results.
+- [ ] Native Messaging host with strict message schema and origin verification.
+- [ ] Read-only Windows Defender and Firewall posture reporting.
+- [ ] User-authorized Microsoft Defender scan orchestration.
+- [ ] Local file scanning with real scan results.
 - [ ] Safe quarantine workflow.
 - [ ] Signed Windows installer and update strategy.
 
-## Phase 4 — Advanced protection
+## Phase 4 — Advanced device protection
 
 - [ ] DeviceHealth.
-- [ ] RansomGuard integration with Windows security controls.
-- [ ] NetworkGuard.
+- [ ] Ransomware protection integration using supported Windows security controls.
+- [ ] NetworkGuard and firewall integration.
 - [ ] FamilyGuard.
 - [ ] Multi-device settings and policy architecture.
-- [ ] Optional VPN integration (not a browser extension VPN claim).
+- [ ] Optional VPN integration, implemented and labelled as a separate network component.
 
-## Phase 5 — Release gates
+## Release gates
 
-- [x] Run Node unit tests in GitHub Actions.
-- [x] Build and upload a clean extension package in GitHub Actions.
-- [ ] Install unpacked extension in a clean Chrome profile and verify runtime behavior.
-- [ ] Install unpacked extension in a clean Chrome profile.
-- [ ] Test user-managed block and unblock.
-- [ ] Verify download danger-state event handling.
-- [ ] Verify existing prompt-injection scanner regression behavior.
-- [ ] Audit all extension permissions and content-script data handling.
-- [ ] Test service-worker suspension and restart.
-- [ ] Test malformed popup messages and invalid domains.
-- [ ] Run static analysis and dependency audit.
-- [ ] Measure performance and false-positive rates.
+- [ ] Install the merged `main` branch in a clean Chrome profile.
+- [ ] Verify original AI Sentinel behavior against the retained demo/regression cases.
+- [ ] Verify popup, options, URL analysis and settings toggles.
+- [ ] Verify block/unblock and DNR persistence after service-worker restart.
+- [ ] Verify Chrome download danger-state handling.
+- [ ] Audit message validation, permissions, storage and content-script behavior.
+- [ ] Run dependency and static security audits.
+- [ ] Measure performance and detector false-positive/false-negative rates.
 - [ ] Complete independent security review.
-- [ ] Publish a release only after all release blockers are resolved.
 
-## Release policy
+## Product claims
 
-Do not describe NeoX as a full antivirus, endpoint detection and response product, VPN or ransomware protection suite until those capabilities are implemented, integrated and independently verified.
+NeoX 2.0 is an integrated browser-security foundation, not a full antivirus or endpoint security product. Do not claim independent file scanning, system-wide firewall enforcement, VPN, ransomware prevention, or Windows Defender integration until those capabilities are implemented and verified.
