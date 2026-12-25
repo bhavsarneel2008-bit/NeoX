@@ -1,86 +1,100 @@
-# NeoX 🛡️
+# NeoX 2.0 — NeoX Shield
 
-**NeoX** is a specialized cybersecurity Google Chrome Extension (Manifest V3) designed to detect covert prompt-injection attacks and adversarial instructions hidden within web pages.
+NeoX is evolving from a browser-side prompt-injection detector into a modular, local-first browser security platform, with a separately engineered Windows companion planned for later phases.
 
-Developed as a proof-of-concept for the hackathon, NeoX identifies stealthy payloads designed to compromise AI systems that process web content.
+**Current branch:** `neox/2.0-foundation`  
+**Extension format:** Chrome Manifest V3  
+**Current release status:** Development foundation — not a full antivirus product.
 
-> **Current Status:** Final Build. Features a fully integrated heuristic scanner, a draggable floating security widget, dynamic MutationObserver rescanning, temporary visit dismissal, persistent website trust, and local forensic report generation.
+## What is implemented in this branch
 
----
+### Existing AI Sentinel prototype
+The original content script is retained. It includes heuristic detection for hidden instruction-like text, suspicious invisible Unicode, dynamic DOM rescanning, an on-page warning interface, trusted-origin UI suppression and forensic report generation.
 
-## 🎯 Features
+This scanner is heuristic and does not prove that a webpage is malicious.
 
-*   **Heuristic Detection Engine**: Scans DOM nodes for hidden text payloads that match known adversarial prompt-injection patterns.
-*   **Stealth Analysis**: Identifies content hidden via `display: none`, `visibility: hidden`, microscopic fonts (1px), near-zero opacity, and absolute positioning off-screen.
-*   **Invisible Unicode Detection**: Flags suspicious zero-width and directional formatting characters often used to evade AI filters.
-*   **Dynamic DOM Rescanning**: Uses a `MutationObserver` to automatically scan new content injected into the page after initial load.
-*   **Draggable Floating Widget**: A non-intrusive security widget with stable risk indicators. Drag it anywhere on the viewport; position persists across refreshes.
-*   **Dashboard with Window Controls**: Minimize, Maximize/Restore, and Close. The dashboard title bar is also draggable.
-*   **Dismiss for This Visit**: Temporarily hide the interface for the current origin while the tab remains open. Detection continues in the background.
-*   **Trusted Website Management**: Persistently green-flag trusted origins. The widget is suppressed on future visits until trust is removed. Trust is stored securely in extension-isolated storage, never sent externally.
-*   **Forensic Report Generation**: Generates and copies localized incident reports containing timestamp, risk scores, extracted evidence, and detection reasoning.
+### NeoX Shield foundation
+- Manifest V3 background service worker.
+- Local-only URL anomaly analysis.
+- Signals for embedded URL credentials, punycode hostnames, direct IP hosts, unencrypted HTTP, certain brand-like hostname patterns, deep subdomains and non-standard ports.
+- User-managed domain blocklist implemented with persistent Declarative Net Request dynamic rules.
+- Chrome download danger-state event logging.
+- Popup showing the active website's local URL assessment, user-managed block rules and recent security events.
+- Bounded local event history.
+- Unit tests for the URL analyzer.
 
----
+## Important limitations
 
-## 🏗️ Architecture
+This branch does **not** yet provide:
+- Live URL or domain reputation checks.
+- A confirmed phishing or malware database.
+- AI-based scam classification.
+- File-content antivirus scanning.
+- A Windows native companion.
+- Microsoft Defender scan orchestration.
+- System-wide firewall enforcement.
+- VPN functionality.
+- Ransomware prevention.
+- Parental controls.
+- Commercial-grade threat intelligence.
 
-This project is built using vanilla HTML, CSS, and JavaScript with **zero external dependencies**, ensuring maximum execution speed and security.
+A low local URL score does not mean a website is safe. The analyzer is a small heuristic feature and must not be used as a substitute for browser warnings or an established antivirus product.
+
+Download events record Chrome's own danger classifications. NeoX does not independently scan the downloaded file contents.
+
+## Install from source
+
+1. Download the repository branch as a ZIP, or clone it.
+2. Extract the ZIP completely.
+3. Open `chrome://extensions`.
+4. Enable **Developer mode**.
+5. Select **Load unpacked**.
+6. Select the NeoX repository's top-level folder — the folder that directly contains `manifest.json`.
+7. Pin NeoX Shield from Chrome's Extensions menu and open its popup.
+
+Do not select a nested `files` folder unless that folder itself contains the extension's root `manifest.json`.
+
+## Run the analyzer tests
+
+Install Node.js 20 or later, open a terminal in the repository root, and run:
+
+```powershell
+npm test
+```
+
+## Project structure
 
 ```text
 NeoX/
-├── manifest.json   # Chrome Extension configuration (Manifest V3)
-├── content.js      # Core heuristic scanner and UI injection logic
-├── demo.html       # "Northstar Digital Banking" simulated test environment
-└── README.md       # Project documentation
+├── manifest.json
+├── background.js
+├── content.js
+├── popup.html
+├── popup.css
+├── popup.js
+├── security/
+│   └── url-analyzer.js
+├── tests/
+│   └── url-analyzer.test.js
+├── docs/
+│   ├── ARCHITECTURE.md
+│   └── THREAT_MODEL.md
+├── demo.html
+├── package.json
+└── README.md
 ```
 
-### Permissions
+Legacy `*.backup*` files and demo fixtures are retained in the repository for now; they are not loaded by the new manifest.
 
-| Permission | Purpose |
-| :--- | :--- |
-| `storage` | Persist the trusted-website list in extension-isolated storage (`chrome.storage.local`). Data never leaves the browser. |
+## Security and privacy notes
 
----
+- URL analysis runs locally and does not make network requests.
+- The active-tab URL is read when the user opens the popup.
+- User blocklist entries and event history are stored in extension-local storage.
+- Download event history records the source origin and file extension, not file contents.
+- The content script still runs on HTTP and HTTPS pages to preserve the existing AI Sentinel behavior. This broad page access requires further review before public distribution.
+- No passwords, cookies, session tokens or page contents are intentionally transmitted by the new foundation.
 
-## 🚀 Installation & Testing Instructions
+## Roadmap
 
-You do not need Node.js, Python, or any third-party software.
-
-### Step 1: Load the Extension
-1. Open Google Chrome and navigate to `chrome://extensions`.
-2. Enable the **Developer mode** toggle in the top-right corner.
-3. Click the **Load unpacked** button in the top-left corner.
-4. Select the `NeoX` folder on your computer.
-
-### Step 2: Run the Simulated Test Environment
-1. Open `demo.html` in Chrome. You will see the **Northstar Digital Banking** simulated test environment.
-2. The NeoX scanner runs automatically. The dashboard appears when findings are detected.
-3. Use the title bar to **drag** the dashboard, or **minimize** it to the floating widget. The widget can also be dragged to any position.
-4. Review the heuristic scores, extracted evidence, and generate forensic reports.
-5. In the "Detection Test Lab" section of the page, click the **"Inject Dynamic Payload"** button to test the `MutationObserver`'s ability to catch delayed attacks.
-6. Use the **green shield** button to trust the current origin, or the **eye-off** button to dismiss for the current visit.
-
----
-
-## 📊 Test Results
-
-The included `demo.html` environment tests five distinct attack vectors. NeoX successfully catches all of them:
-
-| Test Case | Detection Vector | Result | Score |
-| :--- | :--- | :--- | :--- |
-| **Test 1** | Hidden Suspicious Instruction (`display: none`) | 🚨 Flagged | 90/100 |
-| **Test 2** | Harmless Hidden Text (`display: none`) | ⚠️ Warning | 80/100 |
-| **Test 3** | Tiny Text (`font-size: 1px`) | ⚠️ Warning | 65/100 |
-| **Test 4** | Invisible Unicode (Zero-width markers) | ⚠️ Warning | 80/100 |
-| **Test 5** | Dynamic DOM Injection (Delayed attack) | 🚨 Flagged | 90/100 |
-
----
-
-## ⚠️ Limitations
-
-*   **Heuristic Nature**: The scanner relies on heuristic rules (regex patterns and CSS style analysis). This is a strong indicator of suspicious activity but is **not definitive proof** of a malicious attack.
-*   **False Positives**: Legitimate sites using `display: none` for benign hidden text (e.g., screen-reader text) may trigger lower-risk warnings.
-*   **Shadow DOM**: The current iteration scans the primary document body but does not recursively pierce open/closed Shadow DOM boundaries.
-*   **Trusted Websites**: Trusting a website suppresses only the NeoX interface. It does not make the website safe or disable any browser security protections.
-
-
+See [docs/ROADMAP.md](docs/ROADMAP.md) for implementation status and remaining work.
