@@ -28,18 +28,20 @@ test("all browser-facing JavaScript and security modules parse", () => {
 
 test("background module dependencies exist", () => {
   const source = read("background.js");
-  const imports = [...source.matchAll(/^import\\s+.*?from\\s+["']([^"']+)["'];?$/gm)];
-  assert.ok(imports.length >= 3, "Expected modular security imports in background.js");
-  for (const match of imports) {
-    const modulePath = match[1];
-    assert.ok(modulePath.startsWith("./"), "Only local modules are expected");
+  const imports = [
+    "./security/url-analyzer.js",
+    "./security/download-classifier.js",
+    "./security/blocklist-manager.js"
+  ];
+  for (const modulePath of imports) {
+    assert.ok(source.includes('from "' + modulePath + '"'), "Missing import: " + modulePath);
     assert.ok(existsSync(resolve(root, modulePath)), "Missing background dependency: " + modulePath);
   }
 });
 
 test("background state response uses the reconciled list", () => {
   const source = read("background.js");
-  assert.match(source, /const reconciledDomains = await blocklistManager\\.reconcile\\(\\)/);
-  assert.match(source, /blockedDomains:\\s*reconciledDomains/);
-  assert.doesNotMatch(source, /reconcileBlockedDomains/);
+  assert.ok(source.includes("const reconciledDomains = await blocklistManager.reconcile();"));
+  assert.ok(source.includes("blockedDomains: reconciledDomains"));
+  assert.ok(!source.includes("reconcileBlockedDomains"));
 });
