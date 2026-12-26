@@ -1283,13 +1283,18 @@ function handleProtectedLinkClick(event) {
     const anchor = getAnchorFromEvent(event);
     if (!anchor || isInsidePanel(anchor)) return;
 
+    const rawHref = anchor.getAttribute("href") || "";
+    const rawTarget = anchor.getAttribute("target") || "";
     const approved = approvedAnchors.get(anchor);
     if (approved) {
         approvedAnchors.delete(anchor);
-        if (approved.href === anchor.getAttribute("href")) return;
+        if (
+            approved.expiresAt >= Date.now() &&
+            approved.href === rawHref &&
+            approved.target === rawTarget
+        ) return;
     }
 
-    const rawHref = anchor.getAttribute("href") || "";
     const result = browserGuard.inspectLinkTarget(rawHref, window.location.href);
     if (!result.shouldWarn) return;
 
@@ -1309,15 +1314,23 @@ function handleProtectedLinkClick(event) {
             : "\nThis is a local heuristic, not a live reputation check. Continue only if you independently trust the destination."),
         hardBlock: result.hardBlock,
         onContinue: result.hardBlock ? null : () => {
-            if (!anchor.isConnected || anchor.getAttribute("href") !== rawHref) {
+            if (
+                !anchor.isConnected ||
+                anchor.getAttribute("href") !== rawHref ||
+                (anchor.getAttribute("target") || "") !== rawTarget
+            ) {
                 showNavigationPrompt({
                     title: "Link changed while the warning was open",
-                    message: "The destination changed after NeoX inspected it. Click the link again to run a new check.",
+                    message: "The destination or target changed after NeoX inspected it. Click the link again to run a new check.",
                     hardBlock: true
                 });
                 return;
             }
-            approvedAnchors.set(anchor, { href: rawHref, expiresAt: Date.now() + 1500 });
+            approvedAnchors.set(anchor, {
+                href: rawHref,
+                target: rawTarget,
+                expiresAt: Date.now() + 1500
+            });
             anchor.click();
             queueMicrotask(() => {
                 const current = approvedAnchors.get(anchor);
@@ -1333,30 +1346,28 @@ function handleProtectedFormSubmit(event) {
     if (!(form instanceof HTMLFormElement) || isInsidePanel(form)) return;
 
     const submitter = event.submitter instanceof HTMLElement ? event.submitter : null;
+    const hasPassword = Boolean(form.querySelector('input[type="password"]'));
+    const actionUrl = submitter?.formAction || form.action || window.location.href;
+    const method = (submitter?.formMethod || form.method || "get").toLowerCase();
+
     const approved = approvedForms.get(form);
     if (approved) {
         approvedForms.delete(form);
         if (
-            approved.actionUrl === (submitter?.getAttribute("formaction") || form.getAttribute("action") || window.location.href) &&
-            approved.method === (submitter?.getAttribute("formmethod") || form.getAttribute("method") || "get").toLowerCase()
+            approved.expiresAt >= Date.now() &&
+            approved.actionUrl === actionUrl &&
+            approved.method === method &&
+            approved.hasPassword === hasPassword
         ) {
             return;
         }
     }
 
-    const passwordField = form.querySelector('input[type="password"]');
-    if (!passwordField) return;
-
-    const actionUrl = submitter?.getAttribute("formaction") ||
-        form.getAttribute("action") || window.location.href;
-    const method = submitter?.getAttribute("formmethod") ||
-        form.getAttribute("method") || "get";
-
     const result = browserGuard.inspectFormSubmission({
         pageUrl: window.location.href,
         actionUrl,
         method,
-        hasPassword: true
+        hasPassword
     });
     if (!result.shouldWarn) return;
 
@@ -1372,10 +1383,26 @@ function handleProtectedFormSubmit(event) {
             : "\nSome identity providers legitimately receive credentials from another origin. Verify the destination before continuing."),
         hardBlock: result.hardBlock,
         onContinue: result.hardBlock ? null : () => {
-            if (!form.isConnected) return;
+            const currentActionUrl = submitter?.formAction || form.action || window.location.href;
+            const currentMethod = (submitter?.formMethod || form.method || "get").toLowerCase();
+            const currentHasPassword = Boolean(form.querySelector('input[type="password"]'));
+            if (
+                !form.isConnected ||
+                currentActionUrl !== actionUrl ||
+                currentMethod !== method ||
+                currentHasPassword !== hasPassword
+            ) {
+                showNavigationPrompt({
+                    title: "Form changed while the warning was open",
+                    message: "NeoX detected a change to the form destination, method or password fields. Submit again to run a fresh check.",
+                    hardBlock: true
+                });
+                return;
+            }
             approvedForms.set(form, {
                 actionUrl,
-                method: String(method).toLowerCase(),
+                method,
+                hasPassword,
                 expiresAt: Date.now() + 1500
             });
             try {
