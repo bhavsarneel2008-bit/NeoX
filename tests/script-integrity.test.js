@@ -113,7 +113,8 @@ test("release package includes transitive policy data and legal notices", () => 
 test("security UI and scanner hardening invariants remain present", () => {
   const content = read("content.js");
   assert.ok(content.includes('attachShadow({ mode: "closed" })'));
-  assert.ok(content.includes('pointerEvents: "none"'));
+  assert.ok(content.includes('"pointer-events": "none"'));
+  assert.ok(content.includes('host.style.setProperty(property, value, "important")'));
   assert.ok(content.includes('pointerEvents: "auto"'));
   assert.ok(content.includes("uiHostGuard"));
   assert.ok(!/(?:localStorage|sessionStorage)\\.(?:getItem|setItem|removeItem)/.test(content));
