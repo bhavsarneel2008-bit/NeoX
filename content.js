@@ -11,29 +11,67 @@ const MIN_SCAN_INTERVAL_MS = 750;
 const MAX_SCAN_ELEMENTS = 6000;
 const MAX_TEXT_PER_ELEMENT = 8192;
 const MAX_ANCESTOR_DEPTH = 100;
+const MAX_DIRECT_TEXT_NODES = 128;
+const MAX_OBSERVER_MUTATIONS = 500;
+const MAX_MUTATION_NODES = 64;
+const MAX_SCAM_TEXT_NODES = 1200;
+const MAX_SCAM_TEXT_CHARS = 30000;
+const MAX_SCAM_FORMS = 100;
 const UI_HOST_ATTRIBUTE = "data-neox-ui-host";
 let uiHost = null;
 let uiRoot = null;
+
+function enforceUIHostStyles(host) {
+    if (!host) return;
+    const protectedStyles = {
+        all: "initial",
+        position: "fixed",
+        inset: "0",
+        width: "100vw",
+        height: "100vh",
+        display: "block",
+        visibility: "visible",
+        opacity: "1",
+        "z-index": "2147483647",
+        "pointer-events": "none",
+        margin: "0",
+        padding: "0",
+        border: "0",
+        background: "transparent",
+        transform: "none",
+        filter: "none",
+        "clip-path": "none",
+        overflow: "visible",
+        contain: "none",
+        isolation: "isolate"
+    };
+
+    for (const [property, value] of Object.entries(protectedStyles)) {
+        if (
+            host.style.getPropertyValue(property) !== value ||
+            host.style.getPropertyPriority(property) !== "important"
+        ) {
+            host.style.setProperty(property, value, "important");
+        }
+    }
+}
 
 function getUIRoot() {
     if (!uiRoot) {
         uiHost = document.createElement("div");
         uiHost.setAttribute(UI_HOST_ATTRIBUTE, "");
-        Object.assign(uiHost.style, {
-            position: "fixed",
-            inset: "0",
-            zIndex: "2147483647",
-            pointerEvents: "none",
-            margin: "0",
-            padding: "0",
-            border: "0"
-        });
+        enforceUIHostStyles(uiHost);
         uiRoot = uiHost.attachShadow({ mode: "closed" });
         const reset = document.createElement("style");
-        reset.textContent = ":host { all: initial; } *, *::before, *::after { box-sizing: border-box; }";
+        reset.textContent = ":host { all: initial !important; pointer-events: none !important; } *, *::before, *::after { box-sizing: border-box; }";
         uiRoot.appendChild(reset);
+
+        const styleGuard = new MutationObserver(() => enforceUIHostStyles(uiHost));
+        styleGuard.observe(uiHost, { attributes: true, attributeFilter: ["style", "class", "hidden"] });
+
         (document.documentElement || document.body).appendChild(uiHost);
     } else if (!uiHost.isConnected) {
+        enforceUIHostStyles(uiHost);
         (document.documentElement || document.body).appendChild(uiHost);
     }
     return uiRoot;
@@ -267,10 +305,19 @@ const INVISIBLE_UNICODE =
     /[\u200B-\u200F\u202A-\u202E\u2060-\u206F\uFEFF]/;
 
 function hasDirectText(el) {
-    return Array.from(el.childNodes).some(node =>
-        node.nodeType === Node.TEXT_NODE &&
-        node.nodeValue.trim().length > 0
-    );
+    const childNodes = el.childNodes;
+    const limit = Math.min(childNodes.length, MAX_DIRECT_TEXT_NODES);
+    for (let index = 0; index < limit; index += 1) {
+        const node = childNodes[index];
+        if (
+            node.nodeType === Node.TEXT_NODE &&
+            typeof node.nodeValue === "string" &&
+            node.nodeValue.trim().length > 0
+        ) {
+            return true;
+        }
+    }
+    return false;
 }
 
 function getHiddenEvidence(el) {
@@ -314,12 +361,20 @@ function analyzeHiddenText(el) {
 
     // Inspect only bounded direct text nodes. Nested elements are scanned
     // independently, avoiding repeated concatenation of huge descendant trees.
-    const text = Array.from(el.childNodes)
-        .filter(node => node.nodeType === Node.TEXT_NODE)
-        .map(node => (node.nodeValue || "").slice(0, MAX_TEXT_PER_ELEMENT))
-        .join(" ")
-        .slice(0, MAX_TEXT_PER_ELEMENT)
-        .trim();
+    const textParts = [];
+    const childNodes = el.childNodes;
+    const childLimit = Math.min(childNodes.length, MAX_DIRECT_TEXT_NODES);
+    let collectedLength = 0;
+    for (let index = 0; index < childLimit && collectedLength < MAX_TEXT_PER_ELEMENT; index += 1) {
+        const node = childNodes[index];
+        if (node.nodeType !== Node.TEXT_NODE || typeof node.nodeValue !== "string") continue;
+        const remaining = MAX_TEXT_PER_ELEMENT - collectedLength;
+        const part = node.nodeValue.slice(0, remaining);
+        if (!part.trim()) continue;
+        textParts.push(part);
+        collectedLength += part.length;
+    }
+    const text = textParts.join(" ").trim();
     if (!text) return null;
 
     const instructionMatches = INSTRUCTION_PATTERNS.some(pattern => pattern.test(text));
@@ -421,20 +476,81 @@ function scanForHiddenText() {
     return findings;
 }
 
+function collectBoundedPageText(root) {
+    if (!root || typeof document.createTreeWalker !== "function") return "";
+    let walker;
+    try {
+        walker = document.createTreeWalker(root, NodeFilter.SHOW_TEXT);
+    } catch {
+        return "";
+    }
+
+    const chunks = [];
+    let totalLength = 0;
+    let visitedNodes = 0;
+    let node;
+
+    while (
+        visitedNodes < MAX_SCAM_TEXT_NODES &&
+        totalLength < MAX_SCAM_TEXT_CHARS &&
+        (node = walker.nextNode())
+    ) {
+        visitedNodes += 1;
+        const parent = node.parentElement;
+        if (!parent || isInsidePanel(parent)) continue;
+        if (parent.closest("script,style,noscript,template,[hidden],[aria-hidden='true']")) continue;
+        if (["SCRIPT", "STYLE", "NOSCRIPT", "TEMPLATE"].includes(parent.tagName)) continue;
+
+        let current = parent;
+        let depth = 0;
+        let hidden = false;
+        while (current && depth < 20) {
+            depth += 1;
+            const style = window.getComputedStyle(current);
+            if (
+                style.display === "none" ||
+                style.visibility === "hidden" ||
+                style.visibility === "collapse" ||
+                parseFloat(style.opacity) < 0.05
+            ) {
+                hidden = true;
+                break;
+            }
+            current = current.parentElement || current.getRootNode?.().host || null;
+        }
+        if (hidden) continue;
+
+        const remaining = MAX_SCAM_TEXT_CHARS - totalLength;
+        const chunk = (node.nodeValue || "").slice(0, remaining);
+        if (!chunk.trim()) continue;
+        chunks.push(chunk);
+        totalLength += chunk.length;
+    }
+
+    return chunks.join(" ");
+}
+
 function scanForScamSignals() {
     const analyzer = globalThis.NeoXScamAnalyzer;
     if (!analyzer || typeof analyzer.analyzeScamSignals !== "function") {
         return [];
     }
 
-    const forms = Array.from(document.forms || []).slice(0, 100).map((form) => ({
-        passwordFieldCount: form.querySelectorAll('input[type="password"]').length,
-        pageUrl: window.location.href,
-        actionUrl: form.getAttribute("action") || window.location.href
-    }));
+    const forms = [];
+    const formCollection = document.forms || [];
+    for (let index = 0; index < formCollection.length && forms.length < MAX_SCAM_FORMS; index += 1) {
+        const form = formCollection[index];
+        const passwordField = form.querySelector('input[type="password"]');
+        if (!passwordField) continue;
+        forms.push({
+            passwordFieldCount: 1,
+            pageUrl: window.location.href,
+            actionUrl: form.getAttribute("action") || window.location.href
+        });
+    }
 
     return analyzer.analyzeScamSignals({
-        visibleText: document.body?.innerText || "",
+        visibleText: collectBoundedPageText(document.body || document.documentElement),
         forms
     });
 }
@@ -1033,11 +1149,35 @@ function isInsidePanel(node) {
 setTimeout(runScanner, 1000);
 
 const observer = new MutationObserver(mutations => {
-    const shouldScan = mutations.some(mutation => {
-        if (isInsidePanel(mutation.target)) return false;
-        if (mutation.type === "attributes" || mutation.type === "characterData") return true;
-        return [...mutation.addedNodes, ...mutation.removedNodes].some(node => !isInsidePanel(node));
-    });
+    const mutationLimit = Math.min(mutations.length, MAX_OBSERVER_MUTATIONS);
+    let shouldScan = mutations.length > MAX_OBSERVER_MUTATIONS;
+
+    for (let mutationIndex = 0; mutationIndex < mutationLimit && !shouldScan; mutationIndex += 1) {
+        const mutation = mutations[mutationIndex];
+        if (isInsidePanel(mutation.target)) continue;
+        if (mutation.type === "attributes" || mutation.type === "characterData") {
+            shouldScan = true;
+            break;
+        }
+
+        const changedNodes = mutation.addedNodes;
+        const removedNodes = mutation.removedNodes;
+        if (changedNodes.length + removedNodes.length > MAX_MUTATION_NODES) {
+            shouldScan = true;
+            break;
+        }
+
+        for (const nodes of [changedNodes, removedNodes]) {
+            for (let nodeIndex = 0; nodeIndex < nodes.length; nodeIndex += 1) {
+                if (!isInsidePanel(nodes[nodeIndex])) {
+                    shouldScan = true;
+                    break;
+                }
+            }
+            if (shouldScan) break;
+        }
+    }
+
     if (shouldScan) scheduleScan();
 });
 
@@ -1053,6 +1193,7 @@ observer.observe(document.body || document.documentElement, {
 // closed shadow tree, but it can still remove the host element itself.
 const uiHostGuard = new MutationObserver(() => {
     if (uiHost && !uiHost.isConnected) {
+        enforceUIHostStyles(uiHost);
         (document.documentElement || document.body).appendChild(uiHost);
     }
 });
