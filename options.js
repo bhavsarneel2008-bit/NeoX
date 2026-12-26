@@ -1,4 +1,4 @@
-const SETTINGS = ["localUrlAnalysis", "downloadAlerts", "pageScanEnabled"];
+const SETTINGS = ["localUrlAnalysis", "downloadAlerts", "pageScanEnabled", "navigationProtection"];
 const status = document.getElementById("status");
 
 async function send(type, payload = {}) {
