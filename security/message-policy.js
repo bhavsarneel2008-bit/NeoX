@@ -16,9 +16,10 @@ export function isTrustedExtensionSender(sender, extensionId) {
 
   try {
     const parsed = new URL(sender.url);
+    // chrome-extension: is a non-special URL scheme; URL.origin may be
+    // the opaque string "null". Validate its parsed authority components.
     return parsed.protocol === "chrome-extension:" &&
       parsed.hostname === extensionId &&
-      parsed.origin === "chrome-extension://" + extensionId &&
       !parsed.username &&
       !parsed.password &&
       !parsed.port;
