@@ -49,3 +49,19 @@ test("NeoX options page is declared and all assets exist", () => {
     assert.ok(existsSync(resolve(root, path)), "Missing options asset: " + path);
   }
 });
+
+test("extension pages have a restrictive, valid extension CSP", () => {
+  assert.equal(
+    manifest.content_security_policy.extension_pages,
+    "script-src 'self'; object-src 'self'; base-uri 'self';"
+  );
+});
+
+test("popup and options pages use external scripts and no inline event handlers", () => {
+  for (const path of ["popup.html", "options.html"]) {
+    const html = readFileSync(resolve(root, path), "utf8");
+    assert.equal((html.match(/<script(?![^>]*\\bsrc=)[^>]*>/gi) || []).length, 0, path);
+    assert.equal((html.match(/\\son[a-z]+\\s*=/gi) || []).length, 0, path);
+    assert.ok(html.includes(path === "popup.html" ? 'src="popup.js"' : 'src="options.js"'));
+  }
+});
