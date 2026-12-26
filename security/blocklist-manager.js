@@ -46,7 +46,9 @@ export function createBlocklistManager({ storage, dnr, now = () => new Date().to
         if (seenDomains.has(domain)) continue;
         seenDomains.add(domain);
 
-        const priorRule = Number.isInteger(entry?.ruleId) ? rulesById.get(entry.ruleId) : null;
+        const priorRule = Number.isInteger(entry?.ruleId) && isNeoXRuleId(entry.ruleId)
+          ? rulesById.get(entry.ruleId)
+          : null;
         const priorMatches = Boolean(
           priorRule &&
           priorRule.action?.type === "block" &&
@@ -68,10 +70,15 @@ export function createBlocklistManager({ storage, dnr, now = () => new Date().to
       }
     }
 
-    const desiredRuleIds = new Set(normalizedEntries.map((entry) => entry.ruleId));
+    const desiredEntriesById = new Map(normalizedEntries.map((entry) => [entry.ruleId, entry]));
     const managedRules = existingRules.filter((rule) => isNeoXRuleId(rule.id));
     const removeRuleIds = managedRules
-      .filter((rule) => !desiredRuleIds.has(rule.id))
+      .filter((rule) => {
+        const entry = desiredEntriesById.get(rule.id);
+        return !entry ||
+          rule.action?.type !== "block" ||
+          rule.condition?.urlFilter !== "||" + entry.domain + "^";
+      })
       .map((rule) => rule.id);
 
     const addRules = normalizedEntries
@@ -114,6 +121,7 @@ export function createBlocklistManager({ storage, dnr, now = () => new Date().to
   async function add(input) {
     return serialize(async () => {
       const domain = normalizeDomain(input);
+      await reconcile();
       const blockedDomains = await readEntries();
 
       if (blockedDomains.some((entry) => {
@@ -150,6 +158,7 @@ export function createBlocklistManager({ storage, dnr, now = () => new Date().to
   async function remove(input) {
     return serialize(async () => {
       const domain = normalizeDomain(input);
+      await reconcile();
       const blockedDomains = await readEntries();
       const entry = blockedDomains.find((item) => {
         try { return normalizeDomain(item.domain) === domain; } catch { return false; }
@@ -160,7 +169,12 @@ export function createBlocklistManager({ storage, dnr, now = () => new Date().to
       }
 
       const existingRules = await dnr.getDynamicRules();
-      const previousRule = existingRules.find((rule) => rule.id === entry.ruleId);
+      const previousRule = existingRules.find((rule) =>
+        isNeoXRuleId(entry.ruleId) &&
+        rule.id === entry.ruleId &&
+        rule.action?.type === "block" &&
+        rule.condition?.urlFilter === "||" + domain + "^"
+      );
       if (previousRule) {
         await dnr.updateDynamicRules({ removeRuleIds: [entry.ruleId] });
       }
