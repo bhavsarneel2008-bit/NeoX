@@ -21,7 +21,10 @@ const runtimeFiles = [
   "security/public-suffix-rules.js",
   "security/blocklist-manager.js",
   "security/scam-analyzer.js",
-  "security/trusted-origins.js"
+  "security/trusted-origins.js",
+  "security/message-policy.js",
+  "LICENSES/MPL-2.0.txt",
+  "THIRD_PARTY_NOTICES.md"
 ];
 
 const manifest = JSON.parse(await readFile(join(root, "manifest.json"), "utf8"));
@@ -36,7 +39,7 @@ const referencedFiles = [
   ...(manifest.content_scripts || []).flatMap((entry) => entry.js || [])
 ].filter(Boolean);
 
-const requiredFiles = new Set([...runtimeFiles, ...referencedFiles, "LICENSES/MPL-2.0.txt", "THIRD_PARTY_NOTICES.md"]);
+const requiredFiles = new Set([...runtimeFiles, ...referencedFiles]);
 await rm(output, { recursive: true, force: true });
 await mkdir(output, { recursive: true });
 
