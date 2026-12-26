@@ -1,6 +1,7 @@
 import { analyzeUrl } from "./security/url-analyzer.js";
 import { classifyDownloadDanger } from "./security/download-classifier.js";
 import { createBlocklistManager } from "./security/blocklist-manager.js";
+import { isTrustedExtensionSender } from "./security/message-policy.js";
 
 const MAX_EVENTS = 50;
 
@@ -207,7 +208,7 @@ chrome.downloads.onChanged.addListener((delta) => {
 });
 
 chrome.runtime.onMessage.addListener((message, sender, sendResponse) => {
-  if (sender.id !== chrome.runtime.id || !sender.url?.startsWith("chrome-extension://" + chrome.runtime.id + "/")) {
+  if (!isTrustedExtensionSender(sender, chrome.runtime.id)) {
     sendResponse({ ok: false, error: "This operation is only available to NeoX extension pages." });
     return false;
   }
