@@ -129,12 +129,14 @@
     }
 
     const password = Boolean(hasPassword);
-    const insecure = password && page.protocol === "https:" && action.protocol === "http:";
+    // Passwords must never be submitted over cleartext HTTP, including when
+    // the current page itself is already HTTP.
+    const insecure = password && action.protocol === "http:";
     const crossOrigin = password && page.origin !== action.origin;
     const getPassword = password && String(method).toLowerCase() === "get";
     const signals = [];
 
-    if (insecure) signals.push("Password submission would leave the secure page over unencrypted HTTP.");
+    if (insecure) signals.push("Password submission would use unencrypted HTTP and expose credentials in transit.");
     if (crossOrigin) signals.push("The password form submits to a different website origin.");
     if (getPassword) signals.push("The password form uses GET, which can expose credentials in URL and history data.");
 
