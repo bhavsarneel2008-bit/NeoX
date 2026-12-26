@@ -1204,11 +1204,35 @@ uiHostGuard.observe(document.documentElement, { childList: true, subtree: true }
  * Extension-page bridge for the existing local AI Sentinel scanner.
  * The result stays in the extension messaging channel; it is not persisted.
  */
+function isTrustedNeoXExtensionPage(sender) {
+    if (
+        !sender ||
+        sender.id !== chrome.runtime.id ||
+        typeof sender.url !== "string" ||
+        sender.url.length > 2048
+    ) {
+        return false;
+    }
+
+    try {
+        const parsed = new URL(sender.url);
+        return parsed.protocol === "chrome-extension:" &&
+            parsed.hostname === chrome.runtime.id &&
+            !parsed.username &&
+            !parsed.password &&
+            !parsed.port &&
+            !parsed.search &&
+            !parsed.hash &&
+            ["/popup.html", "/options.html"].includes(parsed.pathname);
+    } catch {
+        return false;
+    }
+}
+
 if (typeof chrome !== "undefined" && chrome.runtime?.onMessage) {
     chrome.runtime.onMessage.addListener((message, sender, sendResponse) => {
         if (
-            sender.id !== chrome.runtime.id ||
-            !sender.url?.startsWith("chrome-extension://" + chrome.runtime.id + "/") ||
+            !isTrustedNeoXExtensionPage(sender) ||
             message?.type !== "NEOX_SCAN_PAGE"
         ) {
             return false;
