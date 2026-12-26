@@ -53,7 +53,7 @@ test("NeoX options page is declared and all assets exist", () => {
 test("extension pages have a restrictive, valid extension CSP", () => {
   assert.equal(
     manifest.content_security_policy.extension_pages,
-    "script-src 'self'; object-src 'self'; base-uri 'self';"
+    "script-src 'self'; object-src 'self';"
   );
 });
 
