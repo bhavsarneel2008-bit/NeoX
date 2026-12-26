@@ -60,8 +60,8 @@ test("extension pages have a restrictive, valid extension CSP", () => {
 test("popup and options pages use external scripts and no inline event handlers", () => {
   for (const path of ["popup.html", "options.html"]) {
     const html = readFileSync(resolve(root, path), "utf8");
-    assert.equal((html.match(/<script(?![^>]*\\bsrc=)[^>]*>/gi) || []).length, 0, path);
-    assert.equal((html.match(/\\son[a-z]+\\s*=/gi) || []).length, 0, path);
+    assert.equal((html.match(/<script(?![^>]*\bsrc=)[^>]*>/gi) || []).length, 0, path);
+    assert.equal((html.match(/\son[a-z]+\s*=/gi) || []).length, 0, path);
     assert.ok(html.includes(path === "popup.html" ? 'src="popup.js"' : 'src="options.js"'));
   }
 });
