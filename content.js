@@ -1205,28 +1205,13 @@ uiHostGuard.observe(document.documentElement, { childList: true, subtree: true }
  * The result stays in the extension messaging channel; it is not persisted.
  */
 function isTrustedNeoXExtensionPage(sender) {
-    if (
-        !sender ||
-        sender.id !== chrome.runtime.id ||
-        typeof sender.url !== "string" ||
-        sender.url.length > 2048
-    ) {
-        return false;
-    }
-
-    try {
-        const parsed = new URL(sender.url);
-        return parsed.protocol === "chrome-extension:" &&
-            parsed.hostname === chrome.runtime.id &&
-            !parsed.username &&
-            !parsed.password &&
-            !parsed.port &&
-            !parsed.search &&
-            !parsed.hash &&
-            ["/popup.html", "/options.html"].includes(parsed.pathname);
-    } catch {
-        return false;
-    }
+    return Boolean(
+        globalThis.NeoXTrustUtils?.isTrustedExtensionPage(
+            sender,
+            chrome.runtime.id,
+            ["/popup.html", "/options.html"]
+        )
+    );
 }
 
 if (typeof chrome !== "undefined" && chrome.runtime?.onMessage) {
