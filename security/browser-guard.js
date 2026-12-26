@@ -97,9 +97,15 @@
     };
   }
 
-  function inspectFormSubmission({ pageUrl, actionUrl, method = "get", hasPassword = false } = {}) {
+  function inspectFormSubmission({
+    pageUrl,
+    actionUrl,
+    method = "get",
+    hasPassword = false
+  } = {}) {
     if (typeof pageUrl !== "string" || pageUrl.length > 4096 ||
-        typeof actionUrl !== "string" || actionUrl.length > 4096) {
+        typeof actionUrl !== "string" || actionUrl.length > 4096 ||
+        typeof method !== "string" || method.length > 16) {
       return { shouldWarn: false, hardBlock: false, reason: "invalid-input" };
     }
 
