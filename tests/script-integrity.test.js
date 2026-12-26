@@ -24,7 +24,8 @@ test("all browser-facing JavaScript and security modules parse", () => {
     "security/blocklist-manager.js",
     "security/trusted-origins.js",
     "security/message-policy.js",
-    "security/scam-analyzer.js"
+    "security/scam-analyzer.js",
+    "security/browser-guard.js"
   ]) {
     assert.doesNotThrow(() => checkSyntax(path), path + " must parse");
   }
@@ -139,4 +140,46 @@ test("bounded ScamShield collection and mutation processing stay enforced", () =
   assert.ok(content.includes("MAX_OBSERVER_MUTATIONS = 500"));
   assert.ok(content.includes("MAX_MUTATION_NODES = 64"));
   assert.ok(content.includes("collectBoundedPageText"));
+});
+
+test("navigation protection is active in the live content script", () => {
+  const content = read("content.js");
+  const build = read("scripts/build.mjs");
+  const options = read("options.js");
+  const manifest = JSON.parse(read("manifest.json"));
+  const scripts = manifest.content_scripts.flatMap((entry) => entry.js || []);
+  assert.ok(scripts.indexOf("security/browser-guard.js") < scripts.indexOf("content.js"));
+  assert.ok(build.includes('"security/browser-guard.js"'));
+  assert.ok(content.includes("browserGuard.inspectLinkTarget"));
+  assert.ok(content.includes("browserGuard.inspectFormSubmission"));
+  assert.ok(content.includes("handleProtectedLinkClick"));
+  assert.ok(content.includes("handleProtectedFormSubmit"));
+  assert.ok(content.includes('document.addEventListener("click", handleProtectedLinkClick, true)'));
+  assert.ok(content.includes('document.addEventListener("submit", handleProtectedFormSubmit, true)'));
+  assert.ok(content.includes("description.textContent = message"));
+  assert.ok(options.includes("navigationProtection"));
+});
+
+test("navigation protection preference is initialized and live-updated", () => {
+  const content = read("content.js");
+  const background = read("background.js");
+  assert.ok(content.includes("let navigationProtectionEnabled = true"));
+  assert.ok(content.includes('result.neoXSettings?.navigationProtection !== false'));
+  assert.ok(content.includes("changes.neoXSettings.newValue?.navigationProtection !== false"));
+  assert.ok(background.includes('navigationProtection: existingSettings.navigationProtection !== false'));
+  assert.ok(background.includes('"navigationProtection"'));
+});
+
+test("link approval is bound to the exact inspected href", () => {
+  const content = read("content.js");
+  assert.ok(content.includes("approvedAnchors.get(anchor)"));
+  assert.ok(content.includes("approved.href === anchor.getAttribute(\"href\")"));
+  assert.ok(content.includes("anchor.getAttribute(\"href\") !== rawHref"));
+});
+
+test("password form checks use submitter-specific formaction and formmethod", () => {
+  const content = read("content.js");
+  assert.ok(content.includes('submitter?.getAttribute("formaction")'));
+  assert.ok(content.includes('submitter?.getAttribute("formmethod")'));
+  assert.ok(content.includes("form.requestSubmit(submitter)"));
 });
