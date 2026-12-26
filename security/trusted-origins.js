@@ -50,10 +50,39 @@
     return list.filter((origin) => origin !== candidate);
   }
 
+  function isTrustedExtensionPage(sender, extensionId, allowedPaths = ["/popup.html", "/options.html"]) {
+    if (
+      !sender ||
+      typeof extensionId !== "string" ||
+      !/^[a-p]{32}$/.test(extensionId) ||
+      sender.id !== extensionId ||
+      typeof sender.url !== "string" ||
+      sender.url.length > 2048 ||
+      !Array.isArray(allowedPaths)
+    ) {
+      return false;
+    }
+
+    try {
+      const parsed = new URL(sender.url);
+      return parsed.protocol === "chrome-extension:" &&
+        parsed.hostname === extensionId &&
+        !parsed.username &&
+        !parsed.password &&
+        !parsed.port &&
+        !parsed.search &&
+        !parsed.hash &&
+        allowedPaths.includes(parsed.pathname);
+    } catch {
+      return false;
+    }
+  }
+
   root.NeoXTrustUtils = Object.freeze({
     MAX_TRUSTED_ORIGINS,
     normalizeTrustedOrigins,
     addTrustedOrigin,
-    removeTrustedOrigin
+    removeTrustedOrigin,
+    isTrustedExtensionPage
   });
 })(globalThis);
