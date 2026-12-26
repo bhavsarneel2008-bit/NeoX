@@ -65,3 +65,10 @@ test("popup and options pages use external scripts and no inline event handlers"
     assert.ok(html.includes(path === "popup.html" ? 'src="popup.js"' : 'src="options.js"'));
   }
 });
+
+test("extension pages use the documented minimum Manifest V3 CSP", () => {
+  assert.equal(
+    manifest.content_security_policy.extension_pages,
+    "script-src 'self'; object-src 'self';"
+  );
+});
