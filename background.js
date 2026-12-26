@@ -23,7 +23,8 @@ async function ensureDefaults() {
   defaults.neoXSettings = {
     localUrlAnalysis: existingSettings.localUrlAnalysis !== false,
     downloadAlerts: existingSettings.downloadAlerts !== false,
-    pageScanEnabled: existingSettings.pageScanEnabled !== false
+    pageScanEnabled: existingSettings.pageScanEnabled !== false,
+    navigationProtection: existingSettings.navigationProtection !== false
   };
   if (JSON.stringify(defaults.neoXSettings) !== JSON.stringify(existingSettings) ||
       Object.keys(defaults).some((key) => key !== "neoXSettings")) {
@@ -271,7 +272,7 @@ chrome.runtime.onMessage.addListener((message, sender, sendResponse) => {
         return { ok: true };
       case "NEOX_UPDATE_SETTINGS": {
         const updates = message.settings;
-        const allowedKeys = new Set(["localUrlAnalysis", "downloadAlerts", "pageScanEnabled"]);
+        const allowedKeys = new Set(["localUrlAnalysis", "downloadAlerts", "pageScanEnabled", "navigationProtection"]);
         if (!updates || typeof updates !== "object" || Array.isArray(updates)) {
           return { ok: false, error: "Invalid settings payload." };
         }
