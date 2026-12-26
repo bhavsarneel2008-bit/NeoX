@@ -73,3 +73,41 @@ test("removes an origin without modifying the input list", () => {
   assert.deepEqual(Array.from(result), ["https://two.example"]);
   assert.equal(input.length, 2);
 });
+
+test("accepts only exact NeoX popup and options pages", () => {
+  const id = "abcdefghijklmnopabcdefghijklmnop";
+  for (const page of ["/popup.html", "/options.html"]) {
+    assert.equal(trust.isTrustedExtensionPage({
+      id,
+      url: "chrome-extension://" + id + page
+    }, id), true);
+  }
+});
+
+test("rejects wrong extension pages, paths and URL authority tricks", () => {
+  const id = "abcdefghijklmnopabcdefghijklmnop";
+  const cases = [
+    { id, url: "https://example.com/popup.html" },
+    { id, url: "chrome-extension://" + id + ".evil.example/popup.html" },
+    { id, url: "chrome-extension://attacker@" + id + "/popup.html" },
+    { id, url: "chrome-extension://" + id + ":1234/popup.html" },
+    { id, url: "chrome-extension://" + id + "/background.js" },
+    { id, url: "chrome-extension://" + id + "/popup.html?x=1" },
+    { id, url: "chrome-extension://" + id + "/popup.html#x" },
+    { id, url: "x".repeat(2049) },
+    null
+  ];
+  for (const sender of cases) {
+    assert.equal(trust.isTrustedExtensionPage(sender, id), false);
+  }
+});
+
+test("rejects malformed extension IDs and unsafe caller-supplied paths", () => {
+  const id = "abcdefghijklmnopabcdefghijklmnop";
+  assert.equal(trust.isTrustedExtensionPage({
+    id, url: "chrome-extension://" + id + "/popup.html"
+  }, "invalid"), false);
+  assert.equal(trust.isTrustedExtensionPage({
+    id, url: "chrome-extension://" + id + "/popup.html"
+  }, id, ["/background.js"]), false);
+});
