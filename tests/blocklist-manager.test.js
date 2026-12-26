@@ -135,3 +135,74 @@ test("concurrent adds are serialized and do not lose updates", async () => {
   assert.equal(h.state.blockedDomains.length, 3);
   assert.equal(h.getRules().length, 3);
 });
+
+test("reconcile never removes an unrelated rule referenced by a corrupted stored ID", async () => {
+  const unrelatedRule = {
+    id: 12,
+    priority: 5,
+    action: { type: "allow" },
+    condition: { urlFilter: "||other.example^" }
+  };
+  const h = createHarness({
+    initialDomains: [{ domain: "example.com", ruleId: 12, addedAt: "2026-01-01" }],
+    initialRules: [unrelatedRule]
+  });
+
+  const result = await h.manager.reconcile();
+  assert.equal(result.length, 1);
+  assert.equal(result[0].domain, "example.com");
+  assert.notEqual(result[0].ruleId, 12);
+  assert.ok(h.getRules().some((rule) => rule.id === 12));
+  assert.ok(h.getRules().some((rule) => rule.condition?.urlFilter === "||example.com^"));
+});
+
+test("reconcile preserves a non-block rule even when its ID is in NeoX's reserved range", async () => {
+  const unrelatedRule = {
+    id: 50001,
+    priority: 9,
+    action: { type: "allow" },
+    condition: { urlFilter: "||allow.example^" }
+  };
+  const h = createHarness({
+    initialDomains: [{ domain: "example.com", ruleId: 50001, addedAt: "2026-01-01" }],
+    initialRules: [unrelatedRule]
+  });
+
+  const result = await h.manager.reconcile();
+  assert.notEqual(result[0].ruleId, unrelatedRule.id);
+  assert.ok(h.getRules().some((rule) =>
+    rule.id === unrelatedRule.id && rule.action.type === "allow"
+  ));
+  assert.ok(h.getRules().some((rule) => rule.condition?.urlFilter === "||example.com^"));
+});
+
+test("remove never deletes an unrelated rule on a corrupted stored identifier", async () => {
+  const unrelatedRule = {
+    id: 12,
+    priority: 5,
+    action: { type: "allow" },
+    condition: { urlFilter: "||other.example^" }
+  };
+  const h = createHarness({
+    initialDomains: [{ domain: "example.com", ruleId: 12, addedAt: "2026-01-01" }],
+    initialRules: [unrelatedRule]
+  });
+
+  const result = await h.manager.remove("example.com");
+  assert.equal(result.changed, true);
+  assert.deepEqual(result.blockedDomains, []);
+  assert.deepEqual(h.getRules(), [unrelatedRule]);
+});
+
+test("reconcile caps the stored blocklist and installs only capped valid rules", async () => {
+  const entries = Array.from({ length: 1005 }, (_, index) => ({
+    domain: "site" + index + ".example",
+    ruleId: 600000 + index,
+    addedAt: "2026-01-01"
+  }));
+  const h = createHarness({ initialDomains: entries });
+  const result = await h.manager.reconcile();
+  assert.equal(result.length, 1000);
+  assert.equal(h.state.blockedDomains.length, 1000);
+  assert.equal(h.getRules().length, 1000);
+});
