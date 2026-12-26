@@ -6,6 +6,28 @@ import {
   MAX_BLOCKED_DOMAINS
 } from "./domain-blocklist.js";
 
+function isNeoXBlockRule(rule, expectedDomain = null) {
+  if (
+    !rule ||
+    !isNeoXRuleId(rule.id) ||
+    rule.action?.type !== "block" ||
+    rule.priority !== 1 ||
+    typeof rule.condition?.urlFilter !== "string"
+  ) {
+    return false;
+  }
+
+  const match = /^\|\|([a-z0-9.-]+)\^$/.exec(rule.condition.urlFilter);
+  if (!match) return false;
+
+  try {
+    const domain = normalizeDomain(match[1]);
+    return domain === match[1] && (expectedDomain === null || domain === expectedDomain);
+  } catch {
+    return false;
+  }
+}
+
 /**
  * Creates a testable domain blocklist manager around injected storage/DNR APIs.
  * Operations are serialized so concurrent popup requests cannot race each other.
@@ -49,11 +71,7 @@ export function createBlocklistManager({ storage, dnr, now = () => new Date().to
         const priorRule = Number.isInteger(entry?.ruleId) && isNeoXRuleId(entry.ruleId)
           ? rulesById.get(entry.ruleId)
           : null;
-        const priorMatches = Boolean(
-          priorRule &&
-          priorRule.action?.type === "block" &&
-          priorRule.condition?.urlFilter === "||" + domain + "^"
-        );
+        const priorMatches = isNeoXBlockRule(priorRule, domain);
 
         const ruleId = priorMatches
           ? entry.ruleId
@@ -71,7 +89,9 @@ export function createBlocklistManager({ storage, dnr, now = () => new Date().to
     }
 
     const desiredEntriesById = new Map(normalizedEntries.map((entry) => [entry.ruleId, entry]));
-    const managedRules = existingRules.filter((rule) => isNeoXRuleId(rule.id));
+    // Only delete rules that match NeoX's exact reserved-ID block-rule schema.
+    // Never remove a rule merely because a corrupted storage entry points at its ID.
+    const managedRules = existingRules.filter((rule) => isNeoXBlockRule(rule));
     const removeRuleIds = managedRules
       .filter((rule) => {
         const entry = desiredEntriesById.get(rule.id);
@@ -170,10 +190,7 @@ export function createBlocklistManager({ storage, dnr, now = () => new Date().to
 
       const existingRules = await dnr.getDynamicRules();
       const previousRule = existingRules.find((rule) =>
-        isNeoXRuleId(entry.ruleId) &&
-        rule.id === entry.ruleId &&
-        rule.action?.type === "block" &&
-        rule.condition?.urlFilter === "||" + domain + "^"
+        rule.id === entry.ruleId && isNeoXBlockRule(rule, domain)
       );
       if (previousRule) {
         await dnr.updateDynamicRules({ removeRuleIds: [entry.ruleId] });
