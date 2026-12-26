@@ -173,13 +173,19 @@ test("navigation protection preference is initialized and live-updated", () => {
 test("link approval is bound to the exact inspected href", () => {
   const content = read("content.js");
   assert.ok(content.includes("approvedAnchors.get(anchor)"));
-  assert.ok(content.includes("approved.href === anchor.getAttribute(\"href\")"));
-  assert.ok(content.includes("anchor.getAttribute(\"href\") !== rawHref"));
+  assert.ok(content.includes("approved.expiresAt >= Date.now()"));
+  assert.ok(content.includes("approved.href === rawHref"));
+  assert.ok(content.includes("approved.target === rawTarget"));
+  assert.ok(content.includes('anchor.getAttribute("href") !== rawHref'));
 });
 
 test("password form checks use submitter-specific formaction and formmethod", () => {
   const content = read("content.js");
-  assert.ok(content.includes('submitter?.getAttribute("formaction")'));
-  assert.ok(content.includes('submitter?.getAttribute("formmethod")'));
+  assert.ok(content.includes("submitter?.formAction"));
+  assert.ok(content.includes("submitter?.formMethod"));
+  assert.ok(content.includes("approved.expiresAt >= Date.now()"));
+  assert.ok(content.includes("approved.actionUrl === actionUrl"));
+  assert.ok(content.includes("approved.method === method"));
+  assert.ok(content.includes("currentActionUrl !== actionUrl"));
   assert.ok(content.includes("form.requestSubmit(submitter)"));
 });
