@@ -23,6 +23,7 @@ test("all browser-facing JavaScript and security modules parse", () => {
     "security/public-suffix-rules.js",
     "security/blocklist-manager.js",
     "security/trusted-origins.js",
+    "security/message-policy.js",
     "security/scam-analyzer.js"
   ]) {
     assert.doesNotThrow(() => checkSyntax(path), path + " must parse");
@@ -119,4 +120,22 @@ test("security UI and scanner hardening invariants remain present", () => {
   assert.ok(content.includes("MAX_SCAN_ELEMENTS = 6000"));
   assert.ok(content.includes("MAX_TEXT_PER_ELEMENT = 8192"));
   assert.ok(content.includes("MAX_ANCESTOR_DEPTH = 100"));
+});
+
+test("message policy module is used by the live background handler and packaged", () => {
+  const background = read("background.js");
+  const build = read("scripts/build.mjs");
+  assert.ok(background.includes('from "./security/message-policy.js"'));
+  assert.ok(background.includes("isTrustedExtensionSender(sender, chrome.runtime.id)"));
+  assert.ok(build.includes('"security/message-policy.js"'));
+});
+
+test("bounded ScamShield collection and mutation processing stay enforced", () => {
+  const content = read("content.js");
+  assert.ok(content.includes("MAX_SCAM_TEXT_NODES = 1200"));
+  assert.ok(content.includes("MAX_SCAM_TEXT_CHARS = 30000"));
+  assert.ok(content.includes("MAX_SCAM_FORMS = 100"));
+  assert.ok(content.includes("MAX_OBSERVER_MUTATIONS = 500"));
+  assert.ok(content.includes("MAX_MUTATION_NODES = 64"));
+  assert.ok(content.includes("collectBoundedPageText"));
 });
