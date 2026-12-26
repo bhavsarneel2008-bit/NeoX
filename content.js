@@ -89,6 +89,24 @@ let previousFindingCount = 0;
 let isVisitDismissed = false;
 
 const trustUtils = globalThis.NeoXTrustUtils;
+const browserGuard = globalThis.NeoXBrowserGuard;
+let navigationProtectionEnabled = true;
+const approvedAnchors = new WeakMap();
+const approvedForms = new WeakMap();
+let navigationPrompt = null;
+
+if (typeof chrome !== "undefined" && chrome.storage?.local) {
+    chrome.storage.local.get(["neoXSettings"], (result) => {
+        navigationProtectionEnabled = result.neoXSettings?.navigationProtection !== false;
+    });
+    chrome.storage.onChanged?.addListener((changes, areaName) => {
+        if (areaName === "local" && changes.neoXSettings) {
+            navigationProtectionEnabled =
+                changes.neoXSettings.newValue?.navigationProtection !== false;
+            if (!navigationProtectionEnabled) closeNavigationPrompt();
+        }
+    });
+}
 const normalizeTrustedOrigins = (value) =>
     trustUtils?.normalizeTrustedOrigins(value) || [];
 
@@ -1145,6 +1163,248 @@ function isInsidePanel(node) {
         el.closest?.("#" + MINI_BADGE_ID)
     );
 }
+
+function closeNavigationPrompt() {
+    if (navigationPrompt?.isConnected) navigationPrompt.remove();
+    navigationPrompt = null;
+}
+
+function showNavigationPrompt({ title, message, hardBlock = false, onContinue = null }) {
+    closeNavigationPrompt();
+
+    const panel = document.createElement("section");
+    panel.setAttribute("role", "alertdialog");
+    panel.setAttribute("aria-modal", "true");
+    panel.setAttribute("aria-labelledby", "neox-navigation-title");
+    Object.assign(panel.style, {
+        position: "fixed",
+        right: "20px",
+        top: "20px",
+        width: "min(420px, calc(100vw - 40px))",
+        maxHeight: "calc(100vh - 40px)",
+        overflow: "auto",
+        padding: "18px",
+        border: "1px solid #b45309",
+        borderRadius: "14px",
+        background: "#111827",
+        color: "#f9fafb",
+        boxShadow: "0 18px 55px rgba(0,0,0,.55)",
+        font: "14px/1.5 Arial, sans-serif",
+        pointerEvents: "auto",
+        zIndex: "2147483647"
+    });
+
+    const heading = document.createElement("h2");
+    heading.id = "neox-navigation-title";
+    heading.textContent = title;
+    Object.assign(heading.style, {
+        margin: "0 0 8px",
+        fontSize: "17px",
+        color: "#fbbf24"
+    });
+
+    const description = document.createElement("p");
+    description.textContent = message;
+    Object.assign(description.style, {
+        margin: "0 0 14px",
+        whiteSpace: "pre-line",
+        overflowWrap: "anywhere"
+    });
+
+    const actions = document.createElement("div");
+    Object.assign(actions.style, {
+        display: "flex",
+        flexWrap: "wrap",
+        gap: "8px",
+        justifyContent: "flex-end"
+    });
+
+    const stay = document.createElement("button");
+    stay.type = "button";
+    stay.textContent = hardBlock ? "Close warning" : "Stay on this page";
+    Object.assign(stay.style, {
+        border: "1px solid #475569",
+        borderRadius: "8px",
+        padding: "9px 12px",
+        background: "#1f2937",
+        color: "#f9fafb",
+        cursor: "pointer",
+        fontWeight: "600"
+    });
+    stay.addEventListener("click", closeNavigationPrompt);
+    actions.appendChild(stay);
+
+    if (!hardBlock && typeof onContinue === "function") {
+        const proceed = document.createElement("button");
+        proceed.type = "button";
+        proceed.textContent = "Continue anyway";
+        Object.assign(proceed.style, {
+            border: "1px solid #b45309",
+            borderRadius: "8px",
+            padding: "9px 12px",
+            background: "#78350f",
+            color: "#fff7ed",
+            cursor: "pointer",
+            fontWeight: "700"
+        });
+        proceed.addEventListener("click", () => {
+            closeNavigationPrompt();
+            onContinue();
+        });
+        actions.appendChild(proceed);
+    }
+
+    panel.append(heading, description, actions);
+    getUIRoot().appendChild(panel);
+    navigationPrompt = panel;
+    stay.focus();
+}
+
+function getAnchorFromEvent(event) {
+    const path = typeof event.composedPath === "function"
+        ? event.composedPath()
+        : [event.target];
+
+    for (const item of path) {
+        if (!(item instanceof Element)) continue;
+        if (item.matches("a[href], area[href]")) return item;
+        const anchor = item.closest("a[href], area[href]");
+        if (anchor) return anchor;
+    }
+    return null;
+}
+
+function handleProtectedLinkClick(event) {
+    if (!navigationProtectionEnabled || !browserGuard || event.defaultPrevented ||
+        event.button !== 0 || event.metaKey || event.ctrlKey || event.shiftKey || event.altKey) {
+        return;
+    }
+
+    const anchor = getAnchorFromEvent(event);
+    if (!anchor || isInsidePanel(anchor)) return;
+
+    const approved = approvedAnchors.get(anchor);
+    if (approved) {
+        approvedAnchors.delete(anchor);
+        if (approved.href === anchor.getAttribute("href")) return;
+    }
+
+    const rawHref = anchor.getAttribute("href") || "";
+    const result = browserGuard.inspectLinkTarget(rawHref, window.location.href);
+    if (!result.shouldWarn) return;
+
+    event.preventDefault();
+    event.stopImmediatePropagation();
+
+    const details = [
+        result.targetHost ? "Destination: " + result.targetHost : "",
+        "Local risk score: " + (result.riskScore ?? "not scored"),
+        ...(result.signals || []).map(signal => "• " + signal.title)
+    ].filter(Boolean).join("\n");
+
+    showNavigationPrompt({
+        title: result.hardBlock ? "NeoX blocked an unsafe link" : "Check this link before continuing",
+        message: details + (result.hardBlock
+            ? "\nThis link uses a dangerous URL scheme and cannot be opened."
+            : "\nThis is a local heuristic, not a live reputation check. Continue only if you independently trust the destination."),
+        hardBlock: result.hardBlock,
+        onContinue: result.hardBlock ? null : () => {
+            if (!anchor.isConnected || anchor.getAttribute("href") !== rawHref) {
+                showNavigationPrompt({
+                    title: "Link changed while the warning was open",
+                    message: "The destination changed after NeoX inspected it. Click the link again to run a new check.",
+                    hardBlock: true
+                });
+                return;
+            }
+            approvedAnchors.set(anchor, { href: rawHref, expiresAt: Date.now() + 1500 });
+            anchor.click();
+            queueMicrotask(() => {
+                const current = approvedAnchors.get(anchor);
+                if (current?.href === rawHref) approvedAnchors.delete(anchor);
+            });
+        }
+    });
+}
+
+function handleProtectedFormSubmit(event) {
+    if (!navigationProtectionEnabled || !browserGuard || event.defaultPrevented) return;
+    const form = event.target;
+    if (!(form instanceof HTMLFormElement) || isInsidePanel(form)) return;
+
+    const submitter = event.submitter instanceof HTMLElement ? event.submitter : null;
+    const approved = approvedForms.get(form);
+    if (approved) {
+        approvedForms.delete(form);
+        if (
+            approved.actionUrl === (submitter?.getAttribute("formaction") || form.getAttribute("action") || window.location.href) &&
+            approved.method === (submitter?.getAttribute("formmethod") || form.getAttribute("method") || "get").toLowerCase()
+        ) {
+            return;
+        }
+    }
+
+    const passwordField = form.querySelector('input[type="password"]');
+    if (!passwordField) return;
+
+    const actionUrl = submitter?.getAttribute("formaction") ||
+        form.getAttribute("action") || window.location.href;
+    const method = submitter?.getAttribute("formmethod") ||
+        form.getAttribute("method") || "get";
+
+    const result = browserGuard.inspectFormSubmission({
+        pageUrl: window.location.href,
+        actionUrl,
+        method,
+        hasPassword: true
+    });
+    if (!result.shouldWarn) return;
+
+    event.preventDefault();
+    event.stopImmediatePropagation();
+
+    showNavigationPrompt({
+        title: result.hardBlock
+            ? "NeoX stopped an unsafe password submission"
+            : "Review this password submission",
+        message: result.message + (result.hardBlock
+            ? "\nThis submission is blocked because it could expose account credentials."
+            : "\nSome identity providers legitimately receive credentials from another origin. Verify the destination before continuing."),
+        hardBlock: result.hardBlock,
+        onContinue: result.hardBlock ? null : () => {
+            if (!form.isConnected) return;
+            approvedForms.set(form, {
+                actionUrl,
+                method: String(method).toLowerCase(),
+                expiresAt: Date.now() + 1500
+            });
+            try {
+                if (typeof form.requestSubmit !== "function") {
+                    approvedForms.delete(form);
+                    showNavigationPrompt({
+                        title: "Submission could not be resumed safely",
+                        message: "Your browser does not support safe resubmission through NeoX. Verify the destination before submitting manually.",
+                        hardBlock: true
+                    });
+                    return;
+                }
+                if (submitter) form.requestSubmit(submitter);
+                else form.requestSubmit();
+                queueMicrotask(() => approvedForms.delete(form));
+            } catch {
+                approvedForms.delete(form);
+                showNavigationPrompt({
+                    title: "Submission could not be resumed safely",
+                    message: "NeoX could not resume this form. Verify the destination before submitting manually.",
+                    hardBlock: true
+                });
+            }
+        }
+    });
+}
+
+document.addEventListener("click", handleProtectedLinkClick, true);
+document.addEventListener("submit", handleProtectedFormSubmit, true);
 
 setTimeout(runScanner, 1000);
 
