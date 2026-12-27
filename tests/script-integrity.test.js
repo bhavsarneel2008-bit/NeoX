@@ -115,7 +115,9 @@ test("release package includes transitive policy data and legal notices", () => 
 
 test("content script does not use HTML parsing sinks for UI construction", () => {
   const content = read("content.js");
-  assert.doesNotMatch(content, /\\.innerHTML\\s*=|\\.outerHTML\\s*=|insertAdjacentHTML\\s*\\(|document\\.write\\s*\\(/);
+  for (const sink of [".innerHTML", ".outerHTML", "insertAdjacentHTML(", "document.write("]) {
+    assert.equal(content.includes(sink), false, "Forbidden content-script HTML sink: " + sink);
+  }
   assert.ok(content.includes("document.createElementNS(namespace, \"svg\")"));
   assert.ok(content.includes("badgeCount.textContent = \"0\""));
 });
