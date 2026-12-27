@@ -67,31 +67,14 @@ const navigationMonitor = createNavigationMonitor({
   onAlert: appendEvent
 });
 
-// Local URL analysis preference also governs passive main-frame navigation checks.
-chrome.webNavigation?.onBeforeNavigate?.addListener((details) => {
-  if (!localUrlAnalysisEnabled) {
-    navigationMonitor.onTabRemoved(details?.tabId);
-    return;
-  }
-  navigationMonitor.onBeforeNavigate(details);
-});
-
+// Analyze only committed main-frame destinations. ensureDefaults refreshes the
+// cached user preference before any passive navigation analysis is performed.
 chrome.webNavigation?.onCommitted?.addListener((details) => {
-  if (!localUrlAnalysisEnabled) {
-    navigationMonitor.onTabRemoved(details?.tabId);
-    return;
-  }
-  void navigationMonitor.onCommitted(details).catch((error) => {
-    console.warn("NeoX navigation analysis could not be recorded:", error);
-  });
-});
-
-chrome.webNavigation?.onErrorOccurred?.addListener((details) => {
-  navigationMonitor.onErrorOccurred(details);
-});
-
-chrome.tabs?.onRemoved?.addListener((tabId) => {
-  navigationMonitor.onTabRemoved(tabId);
+  void ensureDefaults()
+    .then(() => localUrlAnalysisEnabled ? navigationMonitor.onCommitted(details) : false)
+    .catch((error) => {
+      console.warn("NeoX navigation analysis could not be recorded:", error);
+    });
 });
 
 async function addBlockedDomain(input) {

@@ -25,6 +25,7 @@ This roadmap tracks the integrated NeoX Chrome extension and its future Windows 
 | Unified NeoX popup and options | Implemented; Chrome UI verification pending | `popup.*`, `options.*` |
 | Local settings and bounded event history | Implemented; browser runtime verification pending | Chrome local storage |
 | Clean extension packaging | Implemented and GitHub Actions-verified | `scripts/build.mjs` |
+| Main-frame navigation risk alerts | Integrated, unit/integration-tested; committed destination only; advisory, no navigation blocking | `security/navigation-monitor.js`, `background.js` |
 
 ## Phase 2 — Stronger browser protection
 
@@ -34,7 +35,8 @@ This roadmap tracks the integrated NeoX Chrome extension and its future Windows 
 - [ ] Stronger phishing and fake-login detection with measured false-positive rates.
 - [ ] Broader ScamShield evaluation and evidence-backed classifiers.
 - [ ] AI Sentinel regression corpus, false-positive/false-negative evaluation and open Shadow DOM coverage.
-- [ ] Redirect/navigation protection.
+- [x] Local main-frame destination risk alerts using Chrome redirect qualifiers (advisory; no navigation cancellation and no intermediate-host attribution).
+- [ ] Navigation interception/blocking and expanded redirect-chain inspection, subject to a browser-supported design and false-positive safety review.
 - [ ] Configurable tracker and privacy rules.
 - [ ] Safe download reputation checks.
 - [ ] Browser runtime tests across supported Chrome versions.

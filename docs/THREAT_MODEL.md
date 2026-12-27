@@ -14,6 +14,7 @@ This is not a full antivirus or endpoint protection product.
 - Local security settings and event history.
 - Popup/options extension message handlers.
 - Browser download metadata.
+- The current committed main-frame URL, read transiently for local scoring only.
 
 ## Trust boundaries
 
@@ -37,6 +38,7 @@ This is not a full antivirus or endpoint protection product.
 | Download falsely represented as malware | Chrome classifications remain distinct; scan failures are review states | Independent file scanning remains absent |
 | User preference bypass | Settings validated in service worker; manual page scan preference checked by content script | Browser runtime tests |
 | Service-worker interruption | Chrome local storage and DNR persistence; reconciliation | Restart/suspension tests |
+| Navigation history exposure | Full URL used transiently by local analyzer; event stores only destination hostname, score and bounded signals | Independent privacy audit and Chrome runtime verification |
 
 ## Safety properties
 

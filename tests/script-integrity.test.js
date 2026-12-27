@@ -168,9 +168,8 @@ test("main-frame navigation monitor is permissioned, wired and packaged", () => 
   const build = read("scripts/build.mjs");
   assert.ok(manifest.permissions.includes("webNavigation"));
   assert.ok(background.includes('from "./security/navigation-monitor.js"'));
-  assert.ok(background.includes("chrome.webNavigation?.onBeforeNavigate"));
   assert.ok(background.includes("chrome.webNavigation?.onCommitted"));
-  assert.ok(background.includes("chrome.webNavigation?.onErrorOccurred"));
+  assert.ok(background.includes("ensureDefaults()"));
   assert.ok(background.includes("localUrlAnalysisEnabled"));
   assert.ok(build.includes('"security/navigation-monitor.js"'));
 });

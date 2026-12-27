@@ -10,10 +10,7 @@ const listeners = {
   startup: null,
   downloadCreated: null,
   downloadChanged: null,
-  beforeNavigate: null,
-  committed: null,
-  navigationError: null,
-  tabRemoved: null
+  committed: null
 };
 const badge = { text: "", color: null };
 
@@ -25,12 +22,7 @@ globalThis.chrome = {
     onStartup: { addListener(fn) { listeners.startup = fn; } }
   },
   webNavigation: {
-    onBeforeNavigate: { addListener(fn) { listeners.beforeNavigate = fn; } },
-    onCommitted: { addListener(fn) { listeners.committed = fn; } },
-    onErrorOccurred: { addListener(fn) { listeners.navigationError = fn; } }
-  },
-  tabs: {
-    onRemoved: { addListener(fn) { listeners.tabRemoved = fn; } }
+    onCommitted: { addListener(fn) { listeners.committed = fn; } }
   },
   storage: {
     local: {
@@ -173,29 +165,30 @@ test("real service worker rejects unknown message types", async () => {
 });
 
 
-test("service worker records suspicious main-frame navigation using host-only metadata", async () => {
+test("service worker records suspicious committed main-frame navigation with host-only metadata", async () => {
   await send({type:"NEOX_UPDATE_SETTINGS",settings:{localUrlAnalysis:true}});
-  listeners.beforeNavigate({tabId:31,processId:310,frameId:0,url:"https://paypal-login.evil.example/private?token=must-not-persist"});
-  listeners.beforeNavigate({tabId:31,processId:310,frameId:0,url:"https://final.example/account?session=private"});
   await listeners.committed({
-    tabId:31,processId:310,frameId:0,url:"https://final.example/account?session=private",
+    tabId:31,frameId:0,url:"https://paypal-login.evil.example/private?token=must-not-persist",
     transitionQualifiers:["server_redirect"]
   });
+  await new Promise(resolve => setTimeout(resolve, 10));
   const event=state.securityEvents.find(item=>item.category==="navigation-risk");
   assert.ok(event);
-  assert.equal(event.sourceHost,"paypal-login.evil.example");
-  assert.equal(event.destinationHost,"final.example");
+  assert.equal(event.destinationHost,"paypal-login.evil.example");
+  assert.equal(event.redirectDetected,true);
   assert.equal(event.riskScore,38);
   const serialized=JSON.stringify(event);
-  for(const secret of ["/private","must-not-persist","session=private","https://"]) assert.equal(serialized.includes(secret),false);
+  for(const secret of ["/private","must-not-persist","https://"]) assert.equal(serialized.includes(secret),false);
 });
 
 test("service worker respects local URL analysis opt-out for navigation monitoring", async () => {
   await send({type:"NEOX_UPDATE_SETTINGS",settings:{localUrlAnalysis:false}});
   const previousCount=state.securityEvents.filter(item=>item.category==="navigation-risk").length;
-  listeners.beforeNavigate({tabId:32,processId:320,frameId:0,url:"https://paypal-login.evil.example/"});
-  await listeners.committed({tabId:32,processId:320,frameId:0,url:"https://paypal-login.evil.example/",transitionQualifiers:[]});
+  await listeners.committed({
+    tabId:32,frameId:0,url:"https://paypal-login.evil.example/",
+    transitionQualifiers:["server_redirect"]
+  });
+  await new Promise(resolve => setTimeout(resolve, 10));
   const nextCount=state.securityEvents.filter(item=>item.category==="navigation-risk").length;
   assert.equal(nextCount,previousCount);
-  listeners.tabRemoved(32);
 });
