@@ -95,6 +95,16 @@ test("real service worker rejects untrusted message senders", async () => {
   assert.equal(state.securityEvents, undefined);
 });
 
+test("real service worker rejects an unapproved page from the same extension", async () => {
+  const response = await send({ type: "NEOX_CLEAR_EVENTS" }, {
+    id: extensionId,
+    url: "chrome-extension://" + extensionId + "/background.html"
+  });
+  assert.equal(response.ok, false);
+  assert.match(response.error, /only available to NeoX/);
+  assert.equal(state.securityEvents, undefined);
+});
+
 test("real service worker initializes state and returns declared capabilities", async () => {
   const response = await send({ type: "NEOX_GET_STATE" });
   assert.equal(response.ok, true);

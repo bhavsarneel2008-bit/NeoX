@@ -18,6 +18,30 @@ test("accepts an extension options page from the same extension", () => {
   }, id), true);
 });
 
+test("rejects arbitrary extension pages and path-prefix tricks", () => {
+  for (const path of [
+    "/",
+    "/index.html",
+    "/background.html",
+    "/popup.html/extra",
+    "/nested/options.html"
+  ]) {
+    assert.equal(isTrustedExtensionSender({
+      id,
+      url: "chrome-extension://" + id + path
+    }, id), false, path);
+  }
+});
+
+test("rejects query and fragment variants of privileged control surfaces", () => {
+  for (const suffix of ["?mode=debug", "#other", "?next=/options.html"]) {
+    assert.equal(isTrustedExtensionSender({
+      id,
+      url: "chrome-extension://" + id + "/popup.html" + suffix
+    }, id), false, suffix);
+  }
+});
+
 test("rejects a different extension ID", () => {
   assert.equal(isTrustedExtensionSender({
     id: "ponmlkjihgfedcbaponmlkjihgfedcba",

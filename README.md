@@ -112,6 +112,7 @@ Legacy backup files and demo fixtures remain in the source repository for proven
 
 - URL analysis and ScamShield pattern analysis run locally.
 - The active-tab URL is read when the popup is open.
+- Privileged service-worker messages are accepted only from the exact popup and options page URLs.
 - The popup scan bridge returns capped finding metadata rather than full matched page text.
 - User blocklist entries, settings and event history are stored in extension-local storage.
 - Download event records store the source origin and extension, not downloaded file bytes.
