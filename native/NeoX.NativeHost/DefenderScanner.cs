@@ -25,7 +25,7 @@ public sealed class DefenderScanner(
         if (downloadId <= 0)
             return Failure("invalid_request", "The Chrome download identifier is invalid.", downloadId);
 
-        var validation = ValidateFile(filePath);
+        var validation = LocalFileValidator.Validate(filePath);
         if (!validation.Ok || validation.File is null)
             return Failure("invalid_file", validation.Message, downloadId);
 
@@ -35,8 +35,8 @@ public sealed class DefenderScanner(
 
         try
         {
-            // The executable is resolved from the Windows Defender installation.
-            // The untrusted file path is one ArgumentList item; no shell is involved.
+            // Resolve a fixed Defender executable and pass the validated path as
+            // a single argument. No shell or command-string interpolation is used.
             var result = await commandRunner.RunAsync(
                 executable,
                 ["-Scan", "-ScanType", "3", "-File", validation.File.FullName],
@@ -93,9 +93,9 @@ public sealed class DefenderScanner(
                 }
             };
         }
-        catch (Exception)
+        catch
         {
-            // Never reflect filesystem paths or process details back to the extension.
+            // Never reflect filesystem paths or process details back to Chrome.
             return Failure("failed", "The Microsoft Defender scan could not be started or completed.", downloadId);
         }
     }
@@ -108,44 +108,4 @@ public sealed class DefenderScanner(
             Message = message,
             DownloadId = downloadId
         };
-
-    private static (bool Ok, FileInfo? File, string Message) ValidateFile(string? path)
-    {
-        if (string.IsNullOrWhiteSpace(path) || path.Length > 4096)
-            return (false, null, "The selected download path is missing or too long.");
-
-        try
-        {
-            if (!Path.IsPathFullyQualified(path) ||
-                path.StartsWith(@"\", StringComparison.Ordinal) ||
-                path.StartsWith(@"\?", StringComparison.Ordinal) ||
-                path.StartsWith(@"\.", StringComparison.Ordinal))
-                return (false, null, "Only ordinary local absolute file paths can be scanned.");
-
-            var fullPath = Path.GetFullPath(path);
-            var root = Path.GetPathRoot(fullPath);
-            if (string.IsNullOrEmpty(root) || root.Length < 3 ||
-                root[1] != ':' || root[2] != Path.DirectorySeparatorChar)
-                return (false, null, "The selected download must be on a local Windows drive.");
-
-            if (fullPath[root.Length..].Contains(':', StringComparison.Ordinal))
-                return (false, null, "Alternate data stream paths are not supported.");
-
-            var file = new FileInfo(fullPath);
-            if (!file.Exists)
-                return (false, null, "The selected download no longer exists.");
-
-            var attributes = File.GetAttributes(fullPath);
-            if ((attributes & FileAttributes.Directory) != 0)
-                return (false, null, "FileGuard accepts individual files, not directories.");
-            if ((attributes & FileAttributes.ReparsePoint) != 0)
-                return (false, null, "FileGuard does not scan reparse-point files.");
-
-            return (true, file, "File path accepted.");
-        }
-        catch (Exception)
-        {
-            return (false, null, "The selected download path could not be validated.");
-        }
-    }
 }

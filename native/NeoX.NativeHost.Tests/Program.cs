@@ -3,16 +3,21 @@ using System.Text;
 using System.Text.Json;
 using NeoX.NativeHost;
 
+const string RequestId = "31f2ba5f-2e4d-4b11-9470-7c90f2a6a9b7";
+const string ExtensionId = "abcdefghijklmnopabcdefghijklmnop";
+
 var tests = new (string Name, Func<Task> Run)[]
 {
     ("native frames use a little-endian byte length", TestProtocolFrame),
     ("truncated native frames are rejected", TestTruncatedFrame),
     ("oversized native frames are rejected before payload allocation", TestOversizedFrame),
-    ("status requests route to the status provider", TestStatusRouting),
-    ("scan requests pass only the validated download ID and file path", TestScanRouting),
+    ("native host accepts only the exact registered extension origin", TestCallerVerification),
+    ("status requests route and preserve the request ID", TestStatusRouting),
+    ("scan requests preserve request ID and validated routing values", TestScanRouting),
     ("unknown commands and extra properties are rejected", TestStrictSchema),
     ("wrong protocol versions are rejected", TestProtocolVersion),
-    ("missing download IDs and oversized paths are rejected", TestInvalidScanRequest)
+    ("missing request IDs, download IDs and oversized paths are rejected", TestInvalidScanRequest),
+    ("request IDs must match the native-message correlation token", TestRequestIdMismatch)
 };
 
 var failed = 0;
@@ -74,14 +79,36 @@ static Task TestOversizedFrame()
     return Task.CompletedTask;
 }
 
+static Task TestCallerVerification()
+{
+    Assert(NativeHostCallerVerifier.IsAuthorized(
+        ["chrome-extension://" + ExtensionId + "/", "--parent-window=0"], ExtensionId),
+        "The exact configured Chrome extension origin was rejected.");
+    foreach (var caller in new[]
+    {
+        "chrome-extension://abcdefghijklmnopabcdefghijklmnop.evil/",
+        "chrome-extension://ponmlkjihgfedcbaponmlkjihgfedcba/",
+        "https://example.com/",
+        "chrome-extension://abcdefghijklmnopabcdefghijklmnop/popup.html"
+    })
+    {
+        Assert(!NativeHostCallerVerifier.IsAuthorized([caller], ExtensionId), "An untrusted caller was accepted.");
+    }
+    return Task.CompletedTask;
+}
+
 static async Task TestStatusRouting()
 {
     var status = new FakeStatusProvider();
     var scanner = new FakeScanner();
     var router = new RequestRouter(status, scanner);
-    using var document = JsonDocument.Parse("{\"type\":\"get_status\",\"protocolVersion\":1}");
-    var response = await router.HandleAsync(document);
+    using var document = JsonDocument.Parse(JsonSerializer.Serialize(new
+    {
+        type = "get_status", protocolVersion = 1, requestId = RequestId
+    }));
+    var response = await router.HandleAsync(document, RequestId);
     Assert(response.Ok && response.Status == "available", "Status response was not returned.");
+    Assert(response.RequestId == RequestId, "The correlation ID was not returned.");
     Assert(status.CallCount == 1 && scanner.CallCount == 0, "The wrong service was called.");
 }
 
@@ -95,12 +122,14 @@ static async Task TestScanRouting()
     {
         type = "scan_download",
         protocolVersion = 1,
+        requestId = RequestId,
         downloadId = 27,
         filePath = path
     });
     using var document = JsonDocument.Parse(json);
-    var response = await router.HandleAsync(document);
+    var response = await router.HandleAsync(document, RequestId);
     Assert(response.Status == "completed_unverified", "The scanner result was not returned.");
+    Assert(response.RequestId == RequestId, "The request ID was not returned.");
     Assert(scanner.CallCount == 1 && scanner.LastDownloadId == 27 && scanner.LastPath == path,
         "The scan request was not routed with the expected values.");
 }
@@ -108,32 +137,49 @@ static async Task TestScanRouting()
 static async Task TestStrictSchema()
 {
     var router = new RequestRouter(new FakeStatusProvider(), new FakeScanner());
-    using var unknown = JsonDocument.Parse("{\"type\":\"run_command\",\"protocolVersion\":1,\"command\":\"whoami\"}");
-    using var extra = JsonDocument.Parse("{\"type\":\"get_status\",\"protocolVersion\":1,\"filePath\":\"C:\\\\secret\"}");
-    Assert((await router.HandleAsync(unknown)).Status == "invalid_request", "Unknown command was accepted.");
-    Assert((await router.HandleAsync(extra)).Status == "invalid_request", "Unexpected properties were accepted.");
+    using var unknown = JsonDocument.Parse("{\"type\":\"run_command\",\"protocolVersion\":1,\"requestId\":\"31f2ba5f-2e4d-4b11-9470-7c90f2a6a9b7\",\"command\":\"whoami\"}");
+    using var extra = JsonDocument.Parse("{\"type\":\"get_status\",\"protocolVersion\":1,\"requestId\":\"31f2ba5f-2e4d-4b11-9470-7c90f2a6a9b7\",\"filePath\":\"C:\\\\secret\"}");
+    Assert((await router.HandleAsync(unknown, RequestId)).Status == "invalid_request", "Unknown command was accepted.");
+    Assert((await router.HandleAsync(extra, RequestId)).Status == "invalid_request", "Unexpected properties were accepted.");
 }
 
 static async Task TestProtocolVersion()
 {
     var router = new RequestRouter(new FakeStatusProvider(), new FakeScanner());
-    using var document = JsonDocument.Parse("{\"type\":\"get_status\",\"protocolVersion\":2}");
-    Assert((await router.HandleAsync(document)).Status == "invalid_request", "Unsupported protocol version was accepted.");
+    using var document = JsonDocument.Parse(JsonSerializer.Serialize(new
+    {
+        type = "get_status", protocolVersion = 2, requestId = RequestId
+    }));
+    Assert((await router.HandleAsync(document, RequestId)).Status == "invalid_request", "Unsupported protocol version was accepted.");
 }
 
 static async Task TestInvalidScanRequest()
 {
     var router = new RequestRouter(new FakeStatusProvider(), new FakeScanner());
-    using var missingId = JsonDocument.Parse("{\"type\":\"scan_download\",\"protocolVersion\":1,\"filePath\":\"C:\\\\temp\\\\x.exe\"}");
+    using var missingId = JsonDocument.Parse(JsonSerializer.Serialize(new
+    {
+        type = "scan_download", protocolVersion = 1, requestId = RequestId,
+        filePath = "C:\\temp\\x.exe"
+    }));
     using var oversized = JsonDocument.Parse(JsonSerializer.Serialize(new
     {
-        type = "scan_download",
-        protocolVersion = 1,
-        downloadId = 5,
-        filePath = new string('a', 4097)
+        type = "scan_download", protocolVersion = 1, requestId = RequestId,
+        downloadId = 5, filePath = new string('a', 4097)
     }));
-    Assert((await router.HandleAsync(missingId)).Status == "invalid_request", "A missing download ID was accepted.");
-    Assert((await router.HandleAsync(oversized)).Status == "invalid_request", "An oversized file path was accepted.");
+    using var missingRequestId = JsonDocument.Parse("{\"type\":\"get_status\",\"protocolVersion\":1}");
+    Assert((await router.HandleAsync(missingId, RequestId)).Status == "invalid_request", "A missing download ID was accepted.");
+    Assert((await router.HandleAsync(oversized, RequestId)).Status == "invalid_request", "An oversized file path was accepted.");
+    Assert((await router.HandleAsync(missingRequestId, RequestId)).Status == "invalid_request", "A missing request ID was accepted.");
+}
+
+static async Task TestRequestIdMismatch()
+{
+    var router = new RequestRouter(new FakeStatusProvider(), new FakeScanner());
+    using var document = JsonDocument.Parse(JsonSerializer.Serialize(new
+    {
+        type = "get_status", protocolVersion = 1, requestId = Guid.NewGuid().ToString("D")
+    }));
+    Assert((await router.HandleAsync(document, RequestId)).Status == "invalid_request", "A mismatched request ID was accepted.");
 }
 
 static void Assert(bool condition, string message)
@@ -155,12 +201,7 @@ sealed class FakeStatusProvider : IDefenderStatusProvider
     public Task<NativeHostResponse> GetStatusAsync()
     {
         CallCount++;
-        return Task.FromResult(new NativeHostResponse
-        {
-            Ok = true,
-            Status = "available",
-            Message = "Test status"
-        });
+        return Task.FromResult(new NativeHostResponse { Ok = true, Status = "available", Message = "Test status" });
     }
 }
 

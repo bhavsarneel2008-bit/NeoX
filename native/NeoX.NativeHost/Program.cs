@@ -4,8 +4,28 @@ namespace NeoX.NativeHost;
 
 internal static class Program
 {
-    private static async Task<int> Main()
+    private static async Task<int> Main(string[] args)
     {
+        var settingsPath = Path.Combine(AppContext.BaseDirectory, "native-host-settings.json");
+        NativeHostSettings? settings;
+        try
+        {
+            await using var settingsStream = File.OpenRead(settingsPath);
+            settings = await JsonSerializer.DeserializeAsync<NativeHostSettings>(settingsStream).ConfigureAwait(false);
+        }
+        catch
+        {
+            Console.Error.WriteLine("NeoX Native Host is not registered with a valid extension ID.");
+            return 2;
+        }
+
+        // Verify Chrome's caller origin independently of the native-host manifest.
+        if (!NativeHostCallerVerifier.IsAuthorized(args, settings?.AllowedExtensionId))
+        {
+            Console.Error.WriteLine("NeoX Native Host rejected an unrecognized extension caller.");
+            return 3;
+        }
+
         var input = Console.OpenStandardInput();
         var output = Console.OpenStandardOutput();
         var runner = new ProcessCommandRunner();
@@ -22,7 +42,7 @@ internal static class Program
                 {
                     payload = NativeMessagingProtocol.ReadMessage(input);
                 }
-                catch (Exception)
+                catch
                 {
                     NativeMessagingProtocol.WriteMessage(output, new NativeHostResponse
                     {
@@ -36,6 +56,7 @@ internal static class Program
                 if (payload is null) return 0;
 
                 NativeHostResponse response;
+                string requestId = string.Empty;
                 try
                 {
                     using var document = JsonDocument.Parse(payload, new JsonDocumentOptions
@@ -45,10 +66,18 @@ internal static class Program
                         MaxDepth = 8
                     });
 
-                    response = await router.HandleAsync(document, elapsedSeconds =>
+                    if (document.RootElement.ValueKind == JsonValueKind.Object &&
+                        document.RootElement.TryGetProperty("requestId", out var id) &&
+                        id.ValueKind == JsonValueKind.String)
+                    {
+                        requestId = id.GetString() ?? string.Empty;
+                    }
+
+                    response = await router.HandleAsync(document, requestId, elapsedSeconds =>
                     {
                         NativeMessagingProtocol.WriteMessage(output, new NativeHostProgress
                         {
+                            RequestId = requestId,
                             ElapsedSeconds = elapsedSeconds
                         });
                     }).ConfigureAwait(false);
@@ -59,16 +88,18 @@ internal static class Program
                     {
                         Ok = false,
                         Status = "invalid_request",
-                        Message = "The native request was not valid JSON."
+                        Message = "The native request was not valid JSON.",
+                        RequestId = requestId
                     };
                 }
-                catch (Exception)
+                catch
                 {
                     response = new NativeHostResponse
                     {
                         Ok = false,
                         Status = "internal_error",
-                        Message = "NeoX FileGuard encountered an internal error."
+                        Message = "NeoX FileGuard encountered an internal error.",
+                        RequestId = requestId
                     };
                 }
 
