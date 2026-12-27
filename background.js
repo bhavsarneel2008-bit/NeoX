@@ -2,8 +2,10 @@ import { analyzeUrl } from "./security/url-analyzer.js";
 import { classifyDownloadDanger } from "./security/download-classifier.js";
 import { createBlocklistManager } from "./security/blocklist-manager.js";
 import { isTrustedExtensionSender } from "./security/message-policy.js";
+import { createNavigationMonitor } from "./security/navigation-monitor.js";
 
 const MAX_EVENTS = 50;
+let localUrlAnalysisEnabled = true;
 
 async function ensureDefaults() {
   const current = await chrome.storage.local.get([
@@ -26,6 +28,7 @@ async function ensureDefaults() {
     pageScanEnabled: existingSettings.pageScanEnabled !== false,
     navigationProtection: existingSettings.navigationProtection !== false
   };
+  localUrlAnalysisEnabled = defaults.neoXSettings.localUrlAnalysis;
   if (JSON.stringify(defaults.neoXSettings) !== JSON.stringify(existingSettings) ||
       Object.keys(defaults).some((key) => key !== "neoXSettings")) {
     await chrome.storage.local.set(defaults);
@@ -57,6 +60,38 @@ const blocklistManager = createBlocklistManager({
     getDynamicRules: () => chrome.declarativeNetRequest.getDynamicRules(),
     updateDynamicRules: (update) => chrome.declarativeNetRequest.updateDynamicRules(update)
   }
+});
+
+const navigationMonitor = createNavigationMonitor({
+  analyze: analyzeUrl,
+  onAlert: appendEvent
+});
+
+// Local URL analysis preference also governs passive main-frame navigation checks.
+chrome.webNavigation?.onBeforeNavigate?.addListener((details) => {
+  if (!localUrlAnalysisEnabled) {
+    navigationMonitor.onTabRemoved(details?.tabId);
+    return;
+  }
+  navigationMonitor.onBeforeNavigate(details);
+});
+
+chrome.webNavigation?.onCommitted?.addListener((details) => {
+  if (!localUrlAnalysisEnabled) {
+    navigationMonitor.onTabRemoved(details?.tabId);
+    return;
+  }
+  void navigationMonitor.onCommitted(details).catch((error) => {
+    console.warn("NeoX navigation analysis could not be recorded:", error);
+  });
+});
+
+chrome.webNavigation?.onErrorOccurred?.addListener((details) => {
+  navigationMonitor.onErrorOccurred(details);
+});
+
+chrome.tabs?.onRemoved?.addListener((tabId) => {
+  navigationMonitor.onTabRemoved(tabId);
 });
 
 async function addBlockedDomain(input) {
@@ -235,6 +270,7 @@ chrome.runtime.onMessage.addListener((message, sender, sendResponse) => {
             localUrlAnalysis: true,
             userManagedDomainBlocking: true,
             chromeDownloadDangerSignals: true,
+            mainFrameNavigationMonitoring: true,
             liveThreatReputation: false,
             fileContentScanning: false,
             windowsCompanion: false
@@ -284,6 +320,9 @@ chrome.runtime.onMessage.addListener((message, sender, sendResponse) => {
         const stored = await chrome.storage.local.get(["neoXSettings"]);
         const settings = { ...stored.neoXSettings, ...updates };
         await chrome.storage.local.set({ neoXSettings: settings });
+        if (Object.hasOwn(updates, "localUrlAnalysis")) {
+          localUrlAnalysisEnabled = updates.localUrlAnalysis;
+        }
         return { ok: true, settings };
       }
       default:

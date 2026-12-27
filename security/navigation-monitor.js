@@ -1,119 +1,112 @@
 /**
  * In-memory main-frame navigation observer.
- *
- * This helper observes only top-level HTTP(S) navigations, keeps a short-lived,
- * bounded redirect chain in memory and emits origin/host metadata only.
- * It does not cancel a navigation and must not be described as prevention.
+ * Emits bounded host-level risk metadata only; it does not block navigation.
+ * Chrome can report overlapping provisional sequences for one tab, so a
+ * process ID is included in the session key when Chrome supplies one.
  */
 export function createNavigationMonitor({
-  analyze,
-  onAlert,
-  now = () => Date.now(),
-  maxTabs = 500,
-  maxHops = 10,
-  ttlMs = 15000
+  analyze, onAlert, now = () => Date.now(), maxTabs = 500, maxHops = 10, ttlMs = 15000
 } = {}) {
   if (typeof analyze !== "function" || typeof onAlert !== "function") {
     throw new TypeError("analyze and onAlert callbacks are required.");
   }
-
+  const sessionLimit = Number.isInteger(maxTabs) && maxTabs > 0 ? Math.min(maxTabs, 5000) : 500;
+  const hopLimit = Number.isInteger(maxHops) && maxHops > 0 ? Math.min(maxHops, 50) : 10;
+  const sessionTtl = Number.isFinite(ttlMs) && ttlMs >= 1000 ? Math.min(ttlMs, 120000) : 15000;
   const sessions = new Map();
 
   function parseWebUrl(value) {
-    if (typeof value !== "string" || value.length > 4096) return null;
+    if (typeof value !== "string" || value.length === 0 || value.length > 4096) return null;
     try {
       const parsed = new URL(value);
-      if (!["http:", "https:"].includes(parsed.protocol)) return null;
-      return parsed;
+      return ["http:", "https:"].includes(parsed.protocol) && parsed.hostname ? parsed : null;
     } catch {
       return null;
     }
   }
 
-  function pruneExpired() {
-    const timestamp = now();
-    for (const [tabId, session] of sessions) {
-      if (timestamp - session.startedAt > ttlMs) sessions.delete(tabId);
-    }
-    while (sessions.size > maxTabs) {
-      const oldest = sessions.keys().next().value;
-      sessions.delete(oldest);
-    }
+  function acceptMainFrame(details) {
+    return Boolean(details && details.frameId === 0 &&
+      Number.isInteger(details.tabId) && details.tabId >= 0);
   }
 
-  function acceptMainFrame(details) {
-    return Boolean(
-      details &&
-      details.frameId === 0 &&
-      Number.isInteger(details.tabId) &&
-      details.tabId >= 0
-    );
+  function sessionKey(details) {
+    const processId = Number.isInteger(details.processId) ? details.processId : "unknown";
+    return String(details.tabId) + ":" + String(processId);
+  }
+
+  function pruneExpired() {
+    const timestamp = now();
+    for (const [key, session] of sessions) {
+      if (timestamp - session.startedAt > sessionTtl) sessions.delete(key);
+    }
+    while (sessions.size > sessionLimit) sessions.delete(sessions.keys().next().value);
+  }
+
+  function appendUrl(session, parsed) {
+    if (session.urls[session.urls.length - 1] !== parsed.href) {
+      session.urls.push(parsed.href);
+      if (session.urls.length > hopLimit) session.urls.shift();
+    }
   }
 
   function onBeforeNavigate(details) {
     if (!acceptMainFrame(details)) return false;
     const parsed = parseWebUrl(details.url);
     if (!parsed) return false;
-
     pruneExpired();
     const timestamp = now();
-    let session = sessions.get(details.tabId);
-    if (!session || timestamp - session.startedAt > ttlMs) {
-      session = { startedAt: timestamp, urls: [] };
-      sessions.set(details.tabId, session);
+    const key = sessionKey(details);
+    let session = sessions.get(key);
+    if (!session || timestamp - session.startedAt > sessionTtl) {
+      session = {
+        tabId: details.tabId,
+        processId: Number.isInteger(details.processId) ? details.processId : null,
+        startedAt: timestamp,
+        urls: []
+      };
+      sessions.set(key, session);
     }
-
-    if (session.urls[session.urls.length - 1] !== parsed.href) {
-      session.urls.push(parsed.href);
-      if (session.urls.length > maxHops) session.urls.shift();
-    }
+    appendUrl(session, parsed);
     pruneExpired();
     return true;
+  }
+
+  function safeAnalyze(url) {
+    try {
+      const result = analyze(url);
+      return result && typeof result === "object" ? result : null;
+    } catch {
+      return null;
+    }
   }
 
   async function onCommitted(details) {
     if (!acceptMainFrame(details)) return false;
     const parsed = parseWebUrl(details.url);
+    const key = sessionKey(details);
     if (!parsed) {
-      sessions.delete(details.tabId);
+      sessions.delete(key);
       return false;
     }
-
-    const session = sessions.get(details.tabId);
-    sessions.delete(details.tabId);
-
-    const chain = session && now() - session.startedAt <= ttlMs
-      ? [...session.urls]
-      : [];
-    if (chain[chain.length - 1] !== parsed.href) chain.push(parsed.href);
-    const boundedChain = chain.slice(-maxHops);
-
-    const analyses = boundedChain.map((url) => {
-      try {
-        return analyze(url);
-      } catch {
-        return null;
-      }
-    }).filter(Boolean);
-
+    pruneExpired();
+    const session = sessions.get(key);
+    sessions.delete(key);
+    const chain = session && now() - session.startedAt <= sessionTtl ? [...session.urls] : [];
+    appendUrl({ urls: chain }, parsed);
+    const boundedChain = chain.slice(-hopLimit);
+    const analyses = boundedChain.map(safeAnalyze).filter(Boolean);
     const maxRisk = analyses.reduce((highest, result) =>
-      Math.max(highest, Number.isFinite(result.riskScore) ? result.riskScore : 0), 0);
-    const finalAnalysis = analyses[analyses.length - 1] || analyze(parsed.href);
+      Math.max(highest, Number.isFinite(result.riskScore) ? Math.max(0, result.riskScore) : 0), 0);
+    const qualifiers = Array.isArray(details.transitionQualifiers) ? details.transitionQualifiers : [];
+    const redirectReported = qualifiers.includes("server_redirect") || qualifiers.includes("client_redirect");
     const hosts = [];
     for (const url of boundedChain) {
       const item = parseWebUrl(url);
       if (item && hosts[hosts.length - 1] !== item.hostname) hosts.push(item.hostname);
     }
-
-    const qualifiers = Array.isArray(details.transitionQualifiers)
-      ? details.transitionQualifiers
-      : [];
-    const redirectReported = qualifiers.includes("server_redirect") ||
-      qualifiers.includes("client_redirect");
     const redirected = hosts.length > 1 || redirectReported;
-    const shouldAlert = maxRisk >= 35 || (redirected && maxRisk >= 15);
-
-    if (!shouldAlert) return false;
+    if (!(maxRisk >= 35 || (redirected && maxRisk >= 15))) return false;
 
     const signals = [];
     const seenSignals = new Set();
@@ -122,9 +115,9 @@ export function createNavigationMonitor({
         if (typeof signal?.id !== "string" || seenSignals.has(signal.id)) continue;
         seenSignals.add(signal.id);
         signals.push({
-          id: signal.id,
+          id: signal.id.slice(0, 80),
           title: typeof signal.title === "string" ? signal.title.slice(0, 160) : "URL risk indicator",
-          severity: typeof signal.severity === "string" ? signal.severity : "medium"
+          severity: typeof signal.severity === "string" ? signal.severity.slice(0, 24) : "medium"
         });
         if (signals.length >= 8) break;
       }
@@ -132,7 +125,7 @@ export function createNavigationMonitor({
     }
 
     const riskLevel = maxRisk >= 60 ? "high" : "elevated";
-    const payload = {
+    await onAlert({
       category: "navigation-risk",
       severity: riskLevel,
       title: redirected ? "Suspicious redirect chain detected" : "Suspicious website navigation detected",
@@ -144,30 +137,29 @@ export function createNavigationMonitor({
       destinationHost: parsed.hostname,
       redirectHops: Math.max(0, hosts.length - 1),
       redirectHosts: hosts.slice(0, 6),
-      riskScore: maxRisk,
+      riskScore: Math.min(100, maxRisk),
       riskLevel,
       signals,
       reputationChecked: false,
       fileContentScanned: false
-    };
-
-    await onAlert(payload);
+    });
     return true;
   }
 
   function onErrorOccurred(details) {
-    if (acceptMainFrame(details)) sessions.delete(details.tabId);
+    if (acceptMainFrame(details)) sessions.delete(sessionKey(details));
   }
 
   function onTabRemoved(tabId) {
-    if (Number.isInteger(tabId)) sessions.delete(tabId);
+    if (!Number.isInteger(tabId)) return;
+    for (const [key, session] of sessions) {
+      if (session.tabId === tabId) sessions.delete(key);
+    }
   }
 
   return Object.freeze({
-    onBeforeNavigate,
-    onCommitted,
-    onErrorOccurred,
-    onTabRemoved,
-    getTrackedTabCount: () => sessions.size
+    onBeforeNavigate, onCommitted, onErrorOccurred, onTabRemoved,
+    getTrackedTabCount: () => sessions.size,
+    getTrackedSessionCount: () => sessions.size
   });
 }
