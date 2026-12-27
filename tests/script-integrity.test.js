@@ -113,6 +113,13 @@ test("release package includes transitive policy data and legal notices", () => 
   assert.ok(read("security/domain-blocklist.js").includes('./public-suffix-rules.js'));
 });
 
+test("content script does not use HTML parsing sinks for UI construction", () => {
+  const content = read("content.js");
+  assert.doesNotMatch(content, /\\.innerHTML\\s*=|\\.outerHTML\\s*=|insertAdjacentHTML\\s*\\(|document\\.write\\s*\\(/);
+  assert.ok(content.includes("document.createElementNS(namespace, \"svg\")"));
+  assert.ok(content.includes("badgeCount.textContent = \"0\""));
+});
+
 test("security UI and scanner hardening invariants remain present", () => {
   const content = read("content.js");
   assert.ok(content.includes('attachShadow({ mode: "closed" })'));

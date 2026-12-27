@@ -18,6 +18,42 @@ const MAX_SCAM_TEXT_NODES = 1200;
 const MAX_SCAM_TEXT_CHARS = 30000;
 const MAX_SCAM_FORMS = 100;
 const UI_HOST_ATTRIBUTE = "data-neox-ui-host";
+
+function createSvgIcon({
+    width = 14,
+    height = 14,
+    stroke = "currentColor",
+    strokeWidth = 2,
+    strokeLinecap = "round",
+    strokeLinejoin = "round",
+    elements = []
+} = {}) {
+    const namespace = "http://www.w3.org/2000/svg";
+    const svg = document.createElementNS(namespace, "svg");
+    for (const [name, value] of Object.entries({
+        width, height, viewBox: "0 0 24 24", fill: "none",
+        stroke, "stroke-width": strokeWidth,
+        "stroke-linecap": strokeLinecap, "stroke-linejoin": strokeLinejoin,
+        "aria-hidden": "true", focusable: "false"
+    })) {
+        svg.setAttribute(name, String(value));
+    }
+
+    const allowedElements = new Set(["path", "line", "rect"]);
+    for (const descriptor of elements) {
+        if (!descriptor || !allowedElements.has(descriptor.tag) ||
+            !descriptor.attributes || typeof descriptor.attributes !== "object") continue;
+        const element = document.createElementNS(namespace, descriptor.tag);
+        for (const [name, value] of Object.entries(descriptor.attributes)) {
+            if (typeof value === "string" || typeof value === "number") {
+                element.setAttribute(name, String(value));
+            }
+        }
+        svg.appendChild(element);
+    }
+    return svg;
+}
+
 let uiHost = null;
 let uiRoot = null;
 
@@ -191,29 +227,38 @@ function updateMiniBadge(findings, isError = false) {
             touchAction: "none"
         });
         
-        badge.innerHTML = `
-            <svg width="26" height="26" viewBox="0 0 24 24" fill="none" stroke="white" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
-                <path d="M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10z"></path>
-            </svg>
-            <div id="canarytrap-badge-count" style="
-                position: absolute;
-                top: -4px;
-                right: -4px;
-                background: #111827;
-                color: white;
-                font-family: Arial, sans-serif;
-                font-size: 11px;
-                font-weight: bold;
-                min-width: 20px;
-                height: 20px;
-                padding: 0 4px;
-                border-radius: 10px;
-                display: flex;
-                align-items: center;
-                justify-content: center;
-                border: 2px solid white;
-            ">0</div>
-        `;
+        const badgeIcon = createSvgIcon({
+            width: 26,
+            height: 26,
+            stroke: "white",
+            strokeWidth: 2,
+            elements: [{
+                tag: "path",
+                attributes: { d: "M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10z" }
+            }]
+        });
+        const badgeCount = document.createElement("div");
+        badgeCount.id = "canarytrap-badge-count";
+        badgeCount.textContent = "0";
+        Object.assign(badgeCount.style, {
+            position: "absolute",
+            top: "-4px",
+            right: "-4px",
+            background: "#111827",
+            color: "white",
+            fontFamily: "Arial, sans-serif",
+            fontSize: "11px",
+            fontWeight: "bold",
+            minWidth: "20px",
+            height: "20px",
+            padding: "0 4px",
+            borderRadius: "10px",
+            display: "flex",
+            alignItems: "center",
+            justifyContent: "center",
+            border: "2px solid white"
+        });
+        badge.append(badgeIcon, badgeCount);
 
         let isDragging = false;
         let dragStartX = 0; let dragStartY = 0;
@@ -783,7 +828,14 @@ function showWarningPanel(findings) {
     Object.assign(brandArea.style, { display: "flex", alignItems: "center", gap: "8px" });
     
     const brandIcon = document.createElement("span");
-    brandIcon.innerHTML = `<svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="#06B6D4" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round"><path d="M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10z"></path></svg>`;
+    brandIcon.appendChild(createSvgIcon({
+        stroke: "#06B6D4",
+        strokeWidth: 2.5,
+        elements: [{
+            tag: "path",
+            attributes: { d: "M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10z" }
+        }]
+    }));
     const brandLabel = document.createElement("span");
     brandLabel.textContent = "NeoX";
     Object.assign(brandLabel.style, { fontWeight: "bold", fontSize: "12px", color: "#E2E8F0", letterSpacing: "0.5px" });
@@ -798,7 +850,13 @@ function showWarningPanel(findings) {
     const btnTrust = document.createElement("button");
     Object.assign(btnTrust.style, btnStyle);
     btnTrust.title = "Trust this website";
-    btnTrust.innerHTML = `<svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="#22c55e" stroke-width="2"><path d="M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10z"></path><path d="M9 12l2 2 4-4"></path></svg>`;
+    btnTrust.appendChild(createSvgIcon({
+        stroke: "#22c55e",
+        elements: [
+            { tag: "path", attributes: { d: "M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10z" } },
+            { tag: "path", attributes: { d: "M9 12l2 2 4-4" } }
+        ]
+    }));
     btnTrust.addEventListener("click", () => {
         if (typeof chrome === "undefined" || !chrome.storage?.local || !trustUtils) return;
         chrome.storage.local.get(["trusted_origins"], (result) => {
@@ -831,7 +889,12 @@ function showWarningPanel(findings) {
     const btnDismissVisit = document.createElement("button");
     Object.assign(btnDismissVisit.style, btnStyle);
     btnDismissVisit.title = "Dismiss for this visit";
-    btnDismissVisit.innerHTML = `<svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M17.94 17.94A10.07 10.07 0 0 1 12 20c-7 0-11-8-11-8a18.45 18.45 0 0 1 5.06-5.94M9.9 4.24A9.12 9.12 0 0 1 12 4c7 0 11 8 11 8a18.5 18.5 0 0 1-2.16 3.19m-6.72-1.07a3 3 0 1 1-4.24-4.24"></path><line x1="1" y1="1" x2="23" y2="23"></line></svg>`;
+    btnDismissVisit.appendChild(createSvgIcon({
+        elements: [
+            { tag: "path", attributes: { d: "M17.94 17.94A10.07 10.07 0 0 1 12 20c-7 0-11-8-11-8a18.45 18.45 0 0 1 5.06-5.94M9.9 4.24A9.12 9.12 0 0 1 12 4c7 0 11 8 11 8a18.5 18.5 0 0 1-2.16 3.19m-6.72-1.07a3 3 0 1 1-4.24-4.24" } },
+            { tag: "line", attributes: { x1: "1", y1: "1", x2: "23", y2: "23" } }
+        ]
+    }));
     btnDismissVisit.addEventListener("click", () => {
         isVisitDismissed = true;
         hideAllUI();
@@ -840,7 +903,9 @@ function showWarningPanel(findings) {
     const btnMinimize = document.createElement("button");
     Object.assign(btnMinimize.style, btnStyle);
     btnMinimize.title = "Minimize";
-    btnMinimize.innerHTML = `<svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><line x1="5" y1="12" x2="19" y2="12"></line></svg>`;
+    btnMinimize.appendChild(createSvgIcon({
+        elements: [{ tag: "line", attributes: { x1: "5", y1: "12", x2: "19", y2: "12" } }]
+    }));
     btnMinimize.addEventListener("click", () => {
         isPanelDismissed = true;
         panel.style.display = "none";
@@ -851,9 +916,16 @@ function showWarningPanel(findings) {
     const btnMaximize = document.createElement("button");
     Object.assign(btnMaximize.style, btnStyle);
     btnMaximize.title = isPanelMaximized ? "Restore" : "Maximize";
-    btnMaximize.innerHTML = isPanelMaximized 
-        ? `<svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect x="3" y="3" width="14" height="14" rx="2" ry="2"></rect><path d="M8 21h11a2 2 0 0 0 2-2v-11"></path></svg>`
-        : `<svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect x="3" y="3" width="18" height="18" rx="2" ry="2"></rect></svg>`;
+    btnMaximize.appendChild(createSvgIcon({
+        width: 12,
+        height: 12,
+        elements: isPanelMaximized
+            ? [
+                { tag: "rect", attributes: { x: "3", y: "3", width: "14", height: "14", rx: "2", ry: "2" } },
+                { tag: "path", attributes: { d: "M8 21h11a2 2 0 0 0 2-2v-11" } }
+            ]
+            : [{ tag: "rect", attributes: { x: "3", y: "3", width: "18", height: "18", rx: "2", ry: "2" } }]
+    }));
     btnMaximize.addEventListener("click", () => {
         isPanelMaximized = !isPanelMaximized;
         showWarningPanel(findings);
@@ -862,7 +934,12 @@ function showWarningPanel(findings) {
     const btnClose = document.createElement("button");
     Object.assign(btnClose.style, btnStyle);
     btnClose.title = "Close";
-    btnClose.innerHTML = `<svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><line x1="18" y1="6" x2="6" y2="18"></line><line x1="6" y1="6" x2="18" y2="18"></line></svg>`;
+    btnClose.appendChild(createSvgIcon({
+        elements: [
+            { tag: "line", attributes: { x1: "18", y1: "6", x2: "6", y2: "18" } },
+            { tag: "line", attributes: { x1: "6", y1: "6", x2: "18", y2: "18" } }
+        ]
+    }));
     btnClose.addEventListener("click", () => {
         isPanelDismissed = true;
         panel.style.display = "none";
