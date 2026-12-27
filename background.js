@@ -4,8 +4,11 @@ import { createBlocklistManager } from "./security/blocklist-manager.js";
 import { isTrustedExtensionSender } from "./security/message-policy.js";
 import { createNavigationMonitor } from "./security/navigation-monitor.js";
 
+const NATIVE_HOST_NAME = "com.neox.fileguard";
+
 const MAX_EVENTS = 50;
 let localUrlAnalysisEnabled = true;
+let fileGuardScanBusy = false;
 
 async function ensureDefaults() {
   const current = await chrome.storage.local.get([
@@ -49,6 +52,145 @@ async function appendEvent(event) {
 async function updateDangerBadge(count) {
   await chrome.action.setBadgeBackgroundColor({ color: "#c2410c" });
   await chrome.action.setBadgeText({ text: count > 0 ? "!" : "" });
+}
+
+function safeDownloadName(fullPath) {
+  if (typeof fullPath !== "string") return "Unknown download";
+  const parts = fullPath.split(/[\\/]/);
+  return (parts[parts.length - 1] || "Unknown download")
+    .replace(/[\\u0000-\\u001f]/g, "")
+    .slice(0, 260);
+}
+
+async function getRecentScannableDownloads() {
+  try {
+    const items = await chrome.downloads.search({ limit: 30, orderBy: ["-startTime"] });
+    return items
+      .filter(item => item && Number.isInteger(item.id) && item.id > 0 &&
+        item.state === "complete" && item.exists !== false &&
+        typeof item.filename === "string" && item.filename.length > 0 && item.filename.length <= 4096)
+      .slice(0, 5)
+      .map(item => ({
+        id: item.id,
+        fileName: safeDownloadName(item.filename),
+        fileSize: Number.isFinite(item.fileSize) && item.fileSize >= 0 ? item.fileSize : null,
+        danger: typeof item.danger === "string" ? item.danger : "unknown",
+        state: "complete"
+      }));
+  } catch {
+    return [];
+  }
+}
+
+function requestNativeHost(payload, timeoutMs = 30000) {
+  return new Promise(resolve => {
+    let port;
+    let settled = false;
+    const finish = response => {
+      if (settled) return;
+      settled = true;
+      clearTimeout(timeout);
+      try { port?.disconnect(); } catch { /* Port may already be closed. */ }
+      resolve(response);
+    };
+    const timeout = setTimeout(() => finish({
+      ok: false, status: "timed_out",
+      message: "The NeoX Windows companion did not respond in time.",
+      requestId: payload.requestId
+    }), timeoutMs);
+
+    try {
+      port = chrome.runtime.connectNative(NATIVE_HOST_NAME);
+      port.onMessage.addListener(message => {
+        if (!message || message.requestId !== payload.requestId) return;
+        if (message.type === "progress") return;
+        if (message.type === "response") finish(message);
+      });
+      port.onDisconnect.addListener(() => {
+        const error = chrome.runtime.lastError;
+        finish({
+          ok: false,
+          status: "native_host_unavailable",
+          message: error?.message
+            ? "The NeoX Windows companion could not be reached. Check its installation and restart Chrome."
+            : "The NeoX Windows companion disconnected before completing the request.",
+          requestId: payload.requestId
+        });
+      });
+      port.postMessage(payload);
+    } catch {
+      finish({
+        ok: false,
+        status: "native_host_unavailable",
+        message: "The NeoX Windows companion is not installed or registered. Install FileGuard and restart Chrome.",
+        requestId: payload.requestId
+      });
+    }
+  });
+}
+
+async function getFileGuardStatus() {
+  if (fileGuardScanBusy) {
+    return { ok: false, status: "busy", message: "A Microsoft Defender scan is already running." };
+  }
+  return requestNativeHost({
+    type: "get_status", protocolVersion: 1, requestId: crypto.randomUUID()
+  });
+}
+
+async function scanChromeDownload(downloadId) {
+  if (!Number.isInteger(downloadId) || downloadId <= 0 || downloadId > 2147483647) {
+    return { ok: false, status: "invalid_request", message: "The Chrome download identifier is invalid." };
+  }
+  if (fileGuardScanBusy) {
+    return { ok: false, status: "busy", message: "Another FileGuard scan is already running." };
+  }
+
+  fileGuardScanBusy = true;
+  try {
+    const matches = await chrome.downloads.search({ id: downloadId });
+    const item = matches.find(candidate => candidate && candidate.id === downloadId);
+    if (!item || item.state !== "complete" || item.exists === false ||
+        typeof item.filename !== "string" || item.filename.length === 0 || item.filename.length > 4096) {
+      return { ok: false, status: "download_unavailable",
+        message: "NeoX can scan only a completed Chrome download whose local file still exists." };
+    }
+
+    const fileName = safeDownloadName(item.filename);
+    const fileSize = Number.isFinite(item.fileSize) && item.fileSize >= 0 ? item.fileSize : null;
+    const response = await requestNativeHost({
+      type: "scan_download", protocolVersion: 1, requestId: crypto.randomUUID(),
+      downloadId, filePath: item.filename
+    }, 31 * 60 * 1000);
+
+    const status = typeof response.status === "string" ? response.status : "failed";
+    const message = typeof response.message === "string"
+      ? response.message.slice(0, 500)
+      : "The Microsoft Defender scan did not return a verified result.";
+    await appendEvent({
+      category: "fileguard-scan",
+      severity: status === "completed_unverified" ? "info" : "warning",
+      title: status === "completed_unverified" ? "Microsoft Defender scan command completed" :
+        status === "elevation_required" ? "FileGuard needs an elevated scan" :
+        status === "review_required" ? "Microsoft Defender requires review" : "FileGuard scan did not complete",
+      message,
+      source: "microsoft-defender-native-host",
+      downloadId, fileName, fileSize, status, verdict: "unknown",
+      defenderExitCode: Number.isInteger(response.defenderExitCode) ? response.defenderExitCode : null,
+      defenderScanAttempted: status !== "elevation_required" && status !== "native_host_unavailable",
+      independentNeoXScan: false
+    });
+    return {
+      ok: response.ok === true, status, message, verdict: "unknown",
+      defenderExitCode: Number.isInteger(response.defenderExitCode) ? response.defenderExitCode : null,
+      fileName, fileSize, downloadId
+    };
+  } catch {
+    return { ok: false, status: "failed",
+      message: "NeoX could not complete the selected download scan request.", verdict: "unknown" };
+  } finally {
+    fileGuardScanBusy = false;
+  }
 }
 
 const blocklistManager = createBlocklistManager({
@@ -248,12 +390,15 @@ chrome.runtime.onMessage.addListener((message, sender, sendResponse) => {
           blockedDomains: reconciledDomains,
           securityEvents: stored.securityEvents,
           unreadDownloadAlerts: stored.unreadDownloadAlerts,
+          recentScannableDownloads: await getRecentScannableDownloads(),
           settings: stored.neoXSettings,
           capabilities: {
             localUrlAnalysis: true,
             userManagedDomainBlocking: true,
             chromeDownloadDangerSignals: true,
             mainFrameNavigationMonitoring: true,
+            nativeMessagingBridge: true,
+            fileGuardUsesMicrosoftDefender: true,
             liveThreatReputation: false,
             fileContentScanning: false,
             windowsCompanion: false
@@ -277,6 +422,10 @@ chrome.runtime.onMessage.addListener((message, sender, sendResponse) => {
         }
         return { ok: true, analysis: analyzeUrl(message.url) };
       }
+      case "NEOX_GET_FILEGUARD_STATUS":
+        return await getFileGuardStatus();
+      case "NEOX_SCAN_DOWNLOAD":
+        return await scanChromeDownload(message.downloadId);
       case "NEOX_BLOCK_DOMAIN":
         return await addBlockedDomain(message.domain);
       case "NEOX_UNBLOCK_DOMAIN":

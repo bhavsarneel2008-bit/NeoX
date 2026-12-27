@@ -23,7 +23,7 @@ test("declared extension files exist", () => {
 });
 
 test("required permissions for NeoX browser protections are declared", () => {
-  for (const permission of ["storage", "activeTab", "declarativeNetRequest", "downloads"]) {
+  for (const permission of ["storage", "activeTab", "declarativeNetRequest", "downloads", "webNavigation", "nativeMessaging"]) {
     assert.ok(manifest.permissions.includes(permission), "Missing permission: " + permission);
   }
 });
