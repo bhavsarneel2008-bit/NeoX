@@ -1,0 +1,187 @@
+using System.Buffers.Binary;
+using System.Text;
+using System.Text.Json;
+using NeoX.NativeHost;
+
+var tests = new (string Name, Func<Task> Run)[]
+{
+    ("native frames use a little-endian byte length", TestProtocolFrame),
+    ("truncated native frames are rejected", TestTruncatedFrame),
+    ("oversized native frames are rejected before payload allocation", TestOversizedFrame),
+    ("status requests route to the status provider", TestStatusRouting),
+    ("scan requests pass only the validated download ID and file path", TestScanRouting),
+    ("unknown commands and extra properties are rejected", TestStrictSchema),
+    ("wrong protocol versions are rejected", TestProtocolVersion),
+    ("missing download IDs and oversized paths are rejected", TestInvalidScanRequest)
+};
+
+var failed = 0;
+foreach (var test in tests)
+{
+    try
+    {
+        await test.Run();
+        Console.WriteLine("PASS " + test.Name);
+    }
+    catch (Exception exception)
+    {
+        failed++;
+        Console.Error.WriteLine("FAIL " + test.Name + ": " + exception.Message);
+    }
+}
+
+Console.WriteLine($"Native host tests: {tests.Length - failed} passed, {failed} failed.");
+return failed == 0 ? 0 : 1;
+
+static Task TestProtocolFrame()
+{
+    var json = Encoding.UTF8.GetBytes("{\"type\":\"get_status\",\"protocolVersion\":1}");
+    using var input = new MemoryStream();
+    var header = new byte[4];
+    BinaryPrimitives.WriteInt32LittleEndian(header, json.Length);
+    input.Write(header);
+    input.Write(json);
+    input.Position = 0;
+
+    var decoded = NativeMessagingProtocol.ReadMessage(input);
+    Assert(decoded is not null && decoded.SequenceEqual(json), "The framed JSON payload did not round-trip.");
+
+    using var output = new MemoryStream();
+    NativeMessagingProtocol.WriteMessage(output, new { ok = true, status = "available" });
+    var bytes = output.ToArray();
+    var length = BinaryPrimitives.ReadInt32LittleEndian(bytes.AsSpan(0, 4));
+    Assert(length == bytes.Length - 4, "The output frame length was not a little-endian byte count.");
+    using var parsed = JsonDocument.Parse(bytes.AsMemory(4));
+    Assert(parsed.RootElement.GetProperty("ok").GetBoolean(), "The JSON response was not serialized.");
+    return Task.CompletedTask;
+}
+
+static Task TestTruncatedFrame()
+{
+    using var input = new MemoryStream([8, 0, 0, 0, 1, 2]);
+    Expect<EndOfStreamException>(() => NativeMessagingProtocol.ReadMessage(input));
+    return Task.CompletedTask;
+}
+
+static Task TestOversizedFrame()
+{
+    using var input = new MemoryStream();
+    var header = new byte[4];
+    BinaryPrimitives.WriteInt32LittleEndian(header, NativeMessagingProtocol.MaximumMessageBytes + 1);
+    input.Write(header);
+    input.Position = 0;
+    Expect<InvalidDataException>(() => NativeMessagingProtocol.ReadMessage(input));
+    return Task.CompletedTask;
+}
+
+static async Task TestStatusRouting()
+{
+    var status = new FakeStatusProvider();
+    var scanner = new FakeScanner();
+    var router = new RequestRouter(status, scanner);
+    using var document = JsonDocument.Parse("{\"type\":\"get_status\",\"protocolVersion\":1}");
+    var response = await router.HandleAsync(document);
+    Assert(response.Ok && response.Status == "available", "Status response was not returned.");
+    Assert(status.CallCount == 1 && scanner.CallCount == 0, "The wrong service was called.");
+}
+
+static async Task TestScanRouting()
+{
+    var status = new FakeStatusProvider();
+    var scanner = new FakeScanner();
+    var router = new RequestRouter(status, scanner);
+    var path = Path.Combine(Path.GetTempPath(), "NeoX", "download.exe");
+    var json = JsonSerializer.Serialize(new
+    {
+        type = "scan_download",
+        protocolVersion = 1,
+        downloadId = 27,
+        filePath = path
+    });
+    using var document = JsonDocument.Parse(json);
+    var response = await router.HandleAsync(document);
+    Assert(response.Status == "completed_unverified", "The scanner result was not returned.");
+    Assert(scanner.CallCount == 1 && scanner.LastDownloadId == 27 && scanner.LastPath == path,
+        "The scan request was not routed with the expected values.");
+}
+
+static async Task TestStrictSchema()
+{
+    var router = new RequestRouter(new FakeStatusProvider(), new FakeScanner());
+    using var unknown = JsonDocument.Parse("{\"type\":\"run_command\",\"protocolVersion\":1,\"command\":\"whoami\"}");
+    using var extra = JsonDocument.Parse("{\"type\":\"get_status\",\"protocolVersion\":1,\"filePath\":\"C:\\\\secret\"}");
+    Assert((await router.HandleAsync(unknown)).Status == "invalid_request", "Unknown command was accepted.");
+    Assert((await router.HandleAsync(extra)).Status == "invalid_request", "Unexpected properties were accepted.");
+}
+
+static async Task TestProtocolVersion()
+{
+    var router = new RequestRouter(new FakeStatusProvider(), new FakeScanner());
+    using var document = JsonDocument.Parse("{\"type\":\"get_status\",\"protocolVersion\":2}");
+    Assert((await router.HandleAsync(document)).Status == "invalid_request", "Unsupported protocol version was accepted.");
+}
+
+static async Task TestInvalidScanRequest()
+{
+    var router = new RequestRouter(new FakeStatusProvider(), new FakeScanner());
+    using var missingId = JsonDocument.Parse("{\"type\":\"scan_download\",\"protocolVersion\":1,\"filePath\":\"C:\\\\temp\\\\x.exe\"}");
+    using var oversized = JsonDocument.Parse(JsonSerializer.Serialize(new
+    {
+        type = "scan_download",
+        protocolVersion = 1,
+        downloadId = 5,
+        filePath = new string('a', 4097)
+    }));
+    Assert((await router.HandleAsync(missingId)).Status == "invalid_request", "A missing download ID was accepted.");
+    Assert((await router.HandleAsync(oversized)).Status == "invalid_request", "An oversized file path was accepted.");
+}
+
+static void Assert(bool condition, string message)
+{
+    if (!condition) throw new InvalidOperationException(message);
+}
+
+static void Expect<T>(Action action) where T : Exception
+{
+    try { action(); }
+    catch (T) { return; }
+    throw new InvalidOperationException("Expected " + typeof(T).Name + " was not thrown.");
+}
+
+sealed class FakeStatusProvider : IDefenderStatusProvider
+{
+    public int CallCount { get; private set; }
+
+    public Task<NativeHostResponse> GetStatusAsync()
+    {
+        CallCount++;
+        return Task.FromResult(new NativeHostResponse
+        {
+            Ok = true,
+            Status = "available",
+            Message = "Test status"
+        });
+    }
+}
+
+sealed class FakeScanner : IDefenderScanner
+{
+    public int CallCount { get; private set; }
+    public int? LastDownloadId { get; private set; }
+    public string? LastPath { get; private set; }
+
+    public Task<NativeHostResponse> ScanDownloadAsync(int downloadId, string filePath, Action<int>? progress = null)
+    {
+        CallCount++;
+        LastDownloadId = downloadId;
+        LastPath = filePath;
+        progress?.Invoke(10);
+        return Task.FromResult(new NativeHostResponse
+        {
+            Ok = true,
+            Status = "completed_unverified",
+            Verdict = "unknown",
+            DefenderExitCode = 0
+        });
+    }
+}
