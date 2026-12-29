@@ -1,9 +1,9 @@
 /**
  * In-memory main-frame navigation observer.
  *
- * This helper observes only top-level HTTP(S) navigations, keeps a short-lived,
- * bounded redirect chain in memory and emits origin/host metadata only.
- * It does not cancel a navigation and must not be described as prevention.
+ * Observes top-level HTTP(S) navigations only. Redirect URLs are retained in
+ * memory for a short bounded interval and discarded after a final decision.
+ * This module detects and reports risk; it does not cancel navigation.
  */
 export function createNavigationMonitor({
   analyze,
@@ -15,6 +15,11 @@ export function createNavigationMonitor({
 } = {}) {
   if (typeof analyze !== "function" || typeof onAlert !== "function") {
     throw new TypeError("analyze and onAlert callbacks are required.");
+  }
+  if (!Number.isInteger(maxTabs) || maxTabs < 1 ||
+      !Number.isInteger(maxHops) || maxHops < 1 ||
+      !Number.isFinite(ttlMs) || ttlMs < 1) {
+    throw new TypeError("Navigation-monitor bounds must be positive.");
   }
 
   const sessions = new Map();
@@ -88,17 +93,21 @@ export function createNavigationMonitor({
     if (chain[chain.length - 1] !== parsed.href) chain.push(parsed.href);
     const boundedChain = chain.slice(-maxHops);
 
-    const analyses = boundedChain.map((url) => {
+    const analyses = [];
+    for (const url of boundedChain) {
       try {
-        return analyze(url);
+        const result = analyze(url);
+        if (result && Number.isFinite(result.riskScore)) analyses.push(result);
       } catch {
-        return null;
+        // One malformed or failed analysis must not break navigation handling.
       }
-    }).filter(Boolean);
+    }
 
-    const maxRisk = analyses.reduce((highest, result) =>
-      Math.max(highest, Number.isFinite(result.riskScore) ? result.riskScore : 0), 0);
-    const finalAnalysis = analyses[analyses.length - 1] || analyze(parsed.href);
+    const maxRisk = analyses.reduce(
+      (highest, result) => Math.max(highest, result.riskScore),
+      0
+    );
+
     const hosts = [];
     for (const url of boundedChain) {
       const item = parseWebUrl(url);
@@ -122,9 +131,13 @@ export function createNavigationMonitor({
         if (typeof signal?.id !== "string" || seenSignals.has(signal.id)) continue;
         seenSignals.add(signal.id);
         signals.push({
-          id: signal.id,
-          title: typeof signal.title === "string" ? signal.title.slice(0, 160) : "URL risk indicator",
-          severity: typeof signal.severity === "string" ? signal.severity : "medium"
+          id: signal.id.slice(0, 100),
+          title: typeof signal.title === "string"
+            ? signal.title.slice(0, 160)
+            : "URL risk indicator",
+          severity: typeof signal.severity === "string"
+            ? signal.severity.slice(0, 20)
+            : "medium"
         });
         if (signals.length >= 8) break;
       }
@@ -135,7 +148,9 @@ export function createNavigationMonitor({
     const payload = {
       category: "navigation-risk",
       severity: riskLevel,
-      title: redirected ? "Suspicious redirect chain detected" : "Suspicious website navigation detected",
+      title: redirected
+        ? "Suspicious redirect chain detected"
+        : "Suspicious website navigation detected",
       message: redirected
         ? "A top-level navigation passed through multiple website hosts or was marked as a redirect, and at least one URL had local risk indicators."
         : "The committed website address has local URL risk indicators.",
@@ -163,11 +178,16 @@ export function createNavigationMonitor({
     if (Number.isInteger(tabId)) sessions.delete(tabId);
   }
 
+  function clearAll() {
+    sessions.clear();
+  }
+
   return Object.freeze({
     onBeforeNavigate,
     onCommitted,
     onErrorOccurred,
     onTabRemoved,
+    clearAll,
     getTrackedTabCount: () => sessions.size
   });
 }
