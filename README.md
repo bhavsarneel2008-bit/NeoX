@@ -7,6 +7,10 @@ NeoX is a single Chrome Manifest V3 security extension. The original heuristic p
 **Version:** 2.0.0  
 **Primary branch:** `main`
 
+## Security suite roadmap
+
+The next-stage security-suite parity plan is maintained in [docs/PRIORITIZED_SECURITY_ROADMAP.md](docs/PRIORITIZED_SECURITY_ROADMAP.md). It separates browser protection from Windows endpoint protection, ranks the implementation work, defines acceptance criteria, and records capabilities NeoX must not claim before verification.
+
 ## Integrated capabilities
 
 ### AI Sentinel — prompt-injection detection
