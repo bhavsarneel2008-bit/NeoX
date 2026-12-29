@@ -33,6 +33,8 @@
 - [ESET India protection plans](https://www.eset.com/in/home/protection-plans/) · [ESET Windows feature comparison](https://support.eset.com/en/kb318-features-available-in-windows-eset-home-products)
 - [McAfee India Total Protection](https://www.mcafee.com/en-in/antivirus/mcafee-total-protection.html)
 - [Microsoft Defender Antivirus documentation](https://learn.microsoft.com/en-us/defender-endpoint/microsoft-defender-antivirus-windows)
+- [Microsoft Defender MpCmdRun command-line requirements and exit codes](https://learn.microsoft.com/en-us/defender-endpoint/command-line-arguments-microsoft-defender-antivirus)
+- [Chrome Native Messaging process and caller behavior](https://developer.chrome.com/docs/extensions/develop/concepts/native-messaging)
 - [F-Secure Total](https://www.f-secure.com/en/total)
 - [Surfshark Antivirus](https://surfshark.com/antivirus) · [Surfshark Antivirus features](https://surfshark.com/antivirus-features)
 - [TotalAV antivirus protection](https://www.totalav.com/security/antivirus) · [TotalAV feature guide](https://help.totalav.com/en/account/-/acc-features-and-benefits)
@@ -95,9 +97,12 @@ The open PR #2 branch (`security/baseline-hardening-2026-12-27`) contains:
 
 The prototype deliberately does **not** claim a clean or malicious result. It maps Defender exit code 0 to `completed_unverified` with `verdict: unknown`, because Defender documents that code as either no malware found or malware successfully remediated. It maps code 2 to `review_required` with `verdict: unknown`, because that code can indicate a remediation issue, a required user action or a scan error.
 
+Microsoft's current MpCmdRun guidance also says the command-line tool must be run from an elevated command prompt. Because Chrome launches this Native Messaging host from its own user context, the current implementation has no verified elevation path. Treat invocation from a normal browser session as **not yet operationally validated** until a separate, consent-based and least-privilege broker/service has been implemented and tested.
+
 Before this can be called a dependable Windows integration:
-- Run the C# harness and Windows-specific integration tests in a Windows CI job. The current repository workflow runs Node tests and the extension build; it does not run the C# harness.
-- Test installation, removal, native-host registration, Defender active/passive/disabled states, user permission/elevation, scan timeouts, service-worker disconnects and Protection History reconciliation on supported Windows versions.
+- The current CI workflow now compiles and runs the C# native-host protocol harness on both `windows-latest` and `ubuntu-latest` (workflow run #155 passed both matrix jobs and the Node extension test/package job). This is protocol/unit evidence, not an installed-host or Defender scan integration test.
+- **Elevation blocker:** Microsoft's `MpCmdRun.exe` documentation requires an elevated command prompt. Chrome launches the Native Messaging host under the browser's user token by default. The current installer/host does not implement a separately approved elevation broker or privileged Windows service, so do not assume the scan command will work from an ordinary unelevated Chrome session. Design and test a least-privilege, user-consented privileged handoff before offering this as a working scan feature; never launch the entire browser as administrator as a workaround.
+- Test installation, removal, native-host registration, Defender active/passive/disabled states, UAC/elevation handoff, scan timeouts, service-worker disconnects and Protection History reconciliation on supported Windows versions.
 - Address the path validation-to-scan time-of-check/time-of-use window and verify executable/install/update integrity.
 - Produce a signed, reproducible companion package. The branch's installer guide states that the distributed binary is not Authenticode-signed.
 - Keep scan outcomes `unknown` until an authoritative result can be reconciled; never convert a successful process exit into a clean-file verdict.
