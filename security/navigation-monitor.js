@@ -1,8 +1,9 @@
 /**
  * In-memory main-frame navigation observer.
  *
- * Observes top-level HTTP(S) navigations only. Redirect URLs are retained in
- * memory for a short bounded interval and discarded after a final decision.
+ * Observes top-level HTTP(S) navigation events only. Chrome can report
+ * repeated onBeforeNavigate events and redirect qualifiers for a navigation;
+ * the module correlates those observations in bounded, short-lived memory.
  * This module detects and reports risk; it does not cancel navigation.
  */
 export function createNavigationMonitor({
@@ -171,7 +172,15 @@ export function createNavigationMonitor({
   }
 
   function onErrorOccurred(details) {
-    if (acceptMainFrame(details)) sessions.delete(details.tabId);
+    // Chrome may emit onErrorOccurred for an intermediate redirect attempt.
+    // Keep the bounded chain until it commits, expires or the tab is removed.
+    if (!acceptMainFrame(details)) return false;
+    pruneExpired();
+    return sessions.has(details.tabId);
+  }
+
+  function clearTab(tabId) {
+    if (Number.isInteger(tabId)) sessions.delete(tabId);
   }
 
   function onTabRemoved(tabId) {
@@ -187,7 +196,11 @@ export function createNavigationMonitor({
     onCommitted,
     onErrorOccurred,
     onTabRemoved,
+    clearTab,
     clearAll,
-    getTrackedTabCount: () => sessions.size
+    getTrackedTabCount: () => {
+      pruneExpired();
+      return sessions.size;
+    }
   });
 }
