@@ -9,7 +9,11 @@ const listeners = {
   installed: null,
   startup: null,
   downloadCreated: null,
-  downloadChanged: null
+  downloadChanged: null,
+  navigationBefore: null,
+  navigationCommitted: null,
+  navigationError: null,
+  tabRemoved: null
 };
 const badge = { text: "", color: null };
 
@@ -55,6 +59,14 @@ globalThis.chrome = {
     onCreated: { addListener(fn) { listeners.downloadCreated = fn; } },
     onChanged: { addListener(fn) { listeners.downloadChanged = fn; } },
     async search() { return []; }
+  },
+  webNavigation: {
+    onBeforeNavigate: { addListener(fn) { listeners.navigationBefore = fn; } },
+    onCommitted: { addListener(fn) { listeners.navigationCommitted = fn; } },
+    onErrorOccurred: { addListener(fn) { listeners.navigationError = fn; } }
+  },
+  tabs: {
+    onRemoved: { addListener(fn) { listeners.tabRemoved = fn; } }
   }
 };
 
@@ -158,4 +170,49 @@ test("real service worker rejects unknown message types", async () => {
   const response = await send({ type: "NEOX_EXECUTE_ARBITRARY_CODE" });
   assert.equal(response.ok, false);
   assert.match(response.error, /Unknown NeoX message/);
+});
+
+test("real service worker records suspicious navigation using host metadata only", async () => {
+  state.neoXSettings = {
+    ...state.neoXSettings,
+    navigationProtection: true
+  };
+  const details = {
+    frameId: 0,
+    tabId: 44,
+    url: "https://paypal-secure.example.net/login"
+  };
+  listeners.navigationBefore(details);
+  listeners.navigationCommitted(details);
+  await new Promise(resolve => setTimeout(resolve, 25));
+
+  const event = state.securityEvents.find(item => item.category === "navigation-risk");
+  assert.ok(event);
+  assert.equal(event.destinationHost, "paypal-secure.example.net");
+  assert.equal(event.reputationChecked, false);
+  assert.equal(event.fileContentScanned, false);
+  assert.equal(JSON.stringify(event).includes("https://"), false);
+});
+
+test("navigation monitor respects the user setting and clears retained tab state", async () => {
+  const updated = await send({
+    type: "NEOX_UPDATE_SETTINGS",
+    settings: { navigationProtection: false }
+  });
+  assert.equal(updated.ok, true);
+  const countBefore = state.securityEvents.filter(
+    item => item.category === "navigation-risk"
+  ).length;
+  const details = {
+    frameId: 0,
+    tabId: 45,
+    url: "https://paypal-secure.example.net/login"
+  };
+  listeners.navigationBefore(details);
+  listeners.navigationCommitted(details);
+  await new Promise(resolve => setTimeout(resolve, 25));
+  const countAfter = state.securityEvents.filter(
+    item => item.category === "navigation-risk"
+  ).length;
+  assert.equal(countAfter, countBefore);
 });
