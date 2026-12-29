@@ -46,19 +46,20 @@ The current repository describes NeoX 2.0 as a single Manifest V3 extension. Exi
 | Area | Current state | Important boundary |
 |---|---|---|
 | AI Sentinel | Existing hidden-text, suspicious-instruction and invisible-Unicode heuristics; dynamic DOM monitoring; warnings and manual scan bridge | Heuristic detection, not proof of malicious intent; runtime verification still required |
-| WebGuard | Local URL anomaly checks, including credentials in URLs, punycode, IP literals, HTTP, unusual ports and brand-like hostname indicators | No live reputation feed |
+| WebGuard | Local URL anomaly checks, including credentials in URLs, punycode, IP literals, HTTP, unusual ports and brand-like hostname indicators; separate brand-risk helper and Public Suffix List data are present | No live reputation feed; PSL-backed domain validation is not yet unified across every URL-analysis path |
 | ScamShield | Visible-text urgency/credential/payment indicators and password-form destination checks | Advisory heuristics; false-positive and false-negative rates not established |
 | User blocklist | User-managed domains using Declarative Net Request rules | User-controlled; heuristic URL scores do not silently block sites |
 | Download alerts | Chrome's own download danger classifications | NeoX does not inspect downloaded file bytes |
+| Domain identity | Public Suffix List snapshot and parser are present and used by domain blocklist validation; a separate brand-lookalike helper also exists | Integrate and test these consistently across URL analysis, navigation and form/link decisions; verify upstream PSL freshness | 
 | Browser guard | Link/form inspection helpers and trust-related utilities | Review and validate every bypass and submit path |
 | Unified UI | One popup, settings page, local settings and bounded event history | Browser UI and storage still need runtime and security review |
 | Build/test pipeline | Node tests and clean extension packaging | CI success is not equivalent to Chrome runtime or independent security verification |
 
 ### Specific integration gap found
 
-A bounded main-frame navigation-monitor helper was recently added, but the current `background.js` does not import or instantiate it, and the current manifest does not declare `webNavigation`. A `navigationProtection` setting exists, but that alone does not activate navigation monitoring.
+The original `main` branch had a bounded navigation-monitor helper but did not wire it into `background.js` or declare `webNavigation`. This PR branch now wires the helper into the service worker, declares the permission, adds redirect-target event handling, respects the existing user setting, clears in-memory state when disabled, and includes unit/integration/manifest tests plus build packaging.
 
-Treat this helper as **not shipped / not active** until it is deliberately wired, tested in Chrome and accurately described. Also note: observing a navigation after it commits is detection, not pre-navigation blocking. Use Declarative Net Request rules for enforcement of confirmed bad destinations; use navigation events for bounded context and redirect analysis.
+This branch implementation is **not yet verified in a live Chrome runtime**. Navigation-event monitoring provides detection and alerts, not pre-navigation blocking. Use Declarative Net Request rules for enforcement of confirmed bad destinations; use navigation events for bounded redirect context and risk analysis. Do not describe the monitor as blocking every redirect.
 
 ---
 
@@ -80,8 +81,10 @@ These are prerequisites. Do not add a large number of features while existing co
 **Acceptance:** Each security-sensitive behavior has a reproducible test; browser runtime results are recorded separately from unit-test results; no unverified control is labelled protection.
 
 #### P0.2 — Finish and verify navigation protection
-- Decide whether the new navigation-monitor helper is required and wire it through a deliberately reviewed background-service design.
-- Add only the required permission and explain it to users.
+- [x] Wire the bounded navigation monitor into the service worker on this PR branch.
+- [x] Declare the `webNavigation` permission and explain the detection behavior in settings.
+- [x] Record redirect targets, not just final committed destinations; serialize event processing and clear retained state on errors, tab removal or user disable.
+- [ ] Verify this integration in a live Chrome profile and test service-worker suspension/restart.
 - Bound redirect-chain length, retained metadata, lifetime and per-tab state.
 - Use DNR to block only confirmed malicious or explicitly user-blocked destinations before navigation.
 - Use heuristic risk to warn or request confirmation, not to silently block ordinary sites.
@@ -91,7 +94,8 @@ These are prerequisites. Do not add a large number of features while existing co
 **Acceptance:** A known-bad test destination is blocked before content loads; benign redirect chains remain usable; suspicious-but-unconfirmed destinations receive an explanation; telemetry does not retain full URLs unnecessarily.
 
 #### P0.3 — Canonical URL and domain identity
-- Replace ad-hoc registered-domain assumptions with a maintained Public Suffix List implementation.
+- Reuse and maintain the Public Suffix List data/parser already present in the repository; do not duplicate it. Current confirmed use is in user blocklist validation, so integrate its registered-domain results into URL, navigation and form/link analysis.
+- Integrate the existing brand-risk helper consistently with URL analysis and browser guard paths; consolidate duplicated brand lists only after regression tests.
 - Normalize IDN/punycode and Unicode confusables consistently.
 - Distinguish a subdomain, registrable domain, lookalike label and genuine brand domain.
 - Version and maintain the brand-domain dataset; do not rely on a small hard-coded list as the only phishing signal.
