@@ -136,7 +136,7 @@ test("bounds retained tabs and redirect hops", () => {
   assert.equal(monitor.getTrackedTabCount(), 2);
 });
 
-test("clears per-tab state on navigation error, tab removal and global disable", () => {
+test("keeps bounded redirect context across intermediate errors and clears it on removal or disable", () => {
   const monitor = createNavigationMonitor({
     analyze: suspiciousUrl,
     onAlert: async () => {}
@@ -144,11 +144,44 @@ test("clears per-tab state on navigation error, tab removal and global disable",
   for (const tabId of [1, 2, 3]) {
     monitor.onBeforeNavigate({ frameId: 0, tabId, url: "https://example.org/" });
   }
-  monitor.onErrorOccurred({ frameId: 0, tabId: 1 });
+  assert.equal(monitor.onErrorOccurred({
+    frameId: 0, tabId: 1, error: "net::ERR_ABORTED"
+  }), true);
+  assert.equal(monitor.getTrackedTabCount(), 3);
   monitor.onTabRemoved(2);
+  assert.equal(monitor.getTrackedTabCount(), 2);
+  monitor.clearTab(1);
   assert.equal(monitor.getTrackedTabCount(), 1);
   monitor.clearAll();
   assert.equal(monitor.getTrackedTabCount(), 0);
+});
+
+test("preserves a suspicious redirect chain across an intermediate navigation error", async () => {
+  const alerts = [];
+  const monitor = createNavigationMonitor({
+    analyze: suspiciousUrl,
+    onAlert: async event => alerts.push(event)
+  });
+  monitor.onBeforeNavigate({
+    frameId: 0, tabId: 8, url: "https://paypal-secure.example.net/start"
+  });
+  monitor.onErrorOccurred({
+    frameId: 0,
+    tabId: 8,
+    url: "https://paypal-secure.example.net/start",
+    error: "net::ERR_ABORTED"
+  });
+  monitor.onBeforeNavigate({
+    frameId: 0, tabId: 8, url: "https://example.org/final"
+  });
+  assert.equal(await monitor.onCommitted({
+    frameId: 0,
+    tabId: 8,
+    url: "https://example.org/final",
+    transitionQualifiers: ["server_redirect"]
+  }), true);
+  assert.equal(alerts[0].sourceHost, "paypal-secure.example.net");
+  assert.equal(alerts[0].destinationHost, "example.org");
 });
 
 test("rejects invalid bounds and missing callbacks", () => {
