@@ -7,6 +7,10 @@ NeoX is a single Chrome Manifest V3 security extension. The original heuristic p
 **Version:** 2.0.0  
 **Primary branch:** `main`
 
+## Ten-vendor benchmark and build roadmap
+
+The capability benchmark records the ten products selected for NeoX comparison, their common security-suite capabilities, current NeoX coverage and the P0–P3 implementation sequence. See [the vendor benchmark](docs/ANTIVIRUS_VENDOR_BENCHMARK.md) and [the prioritized security roadmap](docs/PRIORITIZED_SECURITY_ROADMAP.md). Product tiers and availability vary by region and platform; NeoX does not claim feature parity before implementation and verification.
+
 ## Integrated capabilities
 
 ### AI Sentinel — prompt-injection detection
@@ -46,12 +50,16 @@ NeoX is a single Chrome Manifest V3 security extension. The original heuristic p
 
 ## Important limitations
 
-NeoX 2.0 is a browser-security foundation, not a full antivirus or endpoint security suite. It does not yet include:
-- Live URL/domain reputation or a verified threat-intelligence feed.
-- Independent file-content malware scanning.
-- A Windows native companion or Microsoft Defender orchestration.
-- System-wide firewall enforcement, VPN or ransomware prevention.
-- Parental controls or commercial-grade endpoint detection and response.
+The NeoX mainline remains a browser-security foundation, not a full antivirus or endpoint security suite. Open draft PR #2 contains an early optional Windows FileGuard / Microsoft Defender bridge prototype, but it is not merged, signed or release-verified. That prototype does not yet provide an authoritative clean/malicious file verdict, quarantine, an independent NeoX malware engine or continuous real-time endpoint scanning.
+
+The capability comparison and staged delivery plan are maintained in [docs/ANTIVIRUS_VENDOR_BENCHMARK.md](docs/ANTIVIRUS_VENDOR_BENCHMARK.md) and [docs/PRIORITIZED_SECURITY_ROADMAP.md](docs/PRIORITIZED_SECURITY_ROADMAP.md).
+
+Current limitations include:
+- No live URL/domain reputation or verified threat-intelligence feed.
+- No authoritative clean-versus-malicious scan verdict in the current FileGuard prototype.
+- No quarantine/restore workflow, independent NeoX malware engine or continuous real-time endpoint protection.
+- No system-wide firewall enforcement, VPN or ransomware prevention.
+- No parental controls or commercial-grade endpoint detection and response.
 
 Use Chrome's own warnings and established endpoint protection. Do not treat a low NeoX heuristic score as proof that a page or file is safe.
 
