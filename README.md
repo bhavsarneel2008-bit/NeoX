@@ -9,7 +9,7 @@ NeoX is a single Chrome Manifest V3 security extension. The original heuristic p
 
 ## Security suite roadmap
 
-The next-stage security-suite parity plan is maintained in [docs/PRIORITIZED_SECURITY_ROADMAP.md](docs/PRIORITIZED_SECURITY_ROADMAP.md). It separates browser protection from Windows endpoint protection, ranks the implementation work, defines acceptance criteria, and records capabilities NeoX must not claim before verification.
+The next-stage security-suite parity plan is maintained in [docs/PRIORITIZED_SECURITY_ROADMAP.md](docs/PRIORITIZED_SECURITY_ROADMAP.md). The fixed vendor benchmark is documented in [docs/ANTIVIRUS_VENDOR_BENCHMARK.md](docs/ANTIVIRUS_VENDOR_BENCHMARK.md), covering all ten selected products, combined capability families, NeoX's current gaps and a staged build sequence. The plan separates browser protection from Windows endpoint protection and records explicit acceptance criteria and non-claims.
 
 ## Integrated capabilities
 
