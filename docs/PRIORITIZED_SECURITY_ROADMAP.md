@@ -83,7 +83,7 @@ These are prerequisites. Do not add a large number of features while existing co
 #### P0.2 — Finish and verify navigation protection
 - [x] Wire the bounded navigation monitor into the service worker on this PR branch.
 - [x] Declare the `webNavigation` permission and explain the detection behavior in settings.
-- [x] Record redirect targets, not just final committed destinations; serialize event processing and clear retained state on errors, tab removal or user disable.
+- [x] Preserve a bounded redirect chain across intermediate navigation errors; clear it on tab removal or user disable, and prune stale sessions by TTL.
 - [ ] Verify this integration in a live Chrome profile and test service-worker suspension/restart.
 - Bound redirect-chain length, retained metadata, lifetime and per-tab state.
 - Use DNR to block only confirmed malicious or explicitly user-blocked destinations before navigation.
