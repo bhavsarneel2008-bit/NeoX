@@ -23,6 +23,7 @@ const runtimeFiles = [
   "security/scam-analyzer.js",
   "security/browser-guard.js",
   "security/trusted-origins.js",
+  "security/navigation-monitor.js",
   "security/message-policy.js",
   "LICENSES/MPL-2.0.txt",
   "THIRD_PARTY_NOTICES.md"
