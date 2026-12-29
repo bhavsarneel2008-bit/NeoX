@@ -11,6 +11,7 @@ const listeners = {
   downloadCreated: null,
   downloadChanged: null,
   navigationBefore: null,
+  navigationRedirect: null,
   navigationCommitted: null,
   navigationError: null,
   tabRemoved: null
@@ -62,6 +63,7 @@ globalThis.chrome = {
   },
   webNavigation: {
     onBeforeNavigate: { addListener(fn) { listeners.navigationBefore = fn; } },
+    onBeforeRedirect: { addListener(fn) { listeners.navigationRedirect = fn; } },
     onCommitted: { addListener(fn) { listeners.navigationCommitted = fn; } },
     onErrorOccurred: { addListener(fn) { listeners.navigationError = fn; } }
   },
@@ -215,4 +217,39 @@ test("navigation monitor respects the user setting and clears retained tab state
     item => item.category === "navigation-risk"
   ).length;
   assert.equal(countAfter, countBefore);
+});
+
+test("real service worker correlates redirect target hosts into a privacy-preserving alert", async () => {
+  state.neoXSettings = {
+    ...state.neoXSettings,
+    navigationProtection: true
+  };
+  const initial = {
+    frameId: 0,
+    tabId: 46,
+    url: "https://paypal-secure.example.net/start"
+  };
+  listeners.navigationBefore(initial);
+  listeners.navigationRedirect({
+    ...initial,
+    redirectUrl: "https://example.org/final"
+  });
+  listeners.navigationCommitted({
+    frameId: 0,
+    tabId: 46,
+    url: "https://example.org/final"
+  });
+  await new Promise(resolve => setTimeout(resolve, 35));
+
+  const event = state.securityEvents.find(
+    item => item.category === "navigation-risk" &&
+      item.destinationHost === "example.org"
+  );
+  assert.ok(event);
+  assert.equal(event.sourceHost, "paypal-secure.example.net");
+  assert.deepEqual(event.redirectHosts, [
+    "paypal-secure.example.net",
+    "example.org"
+  ]);
+  assert.equal(JSON.stringify(event).includes("https://"), false);
 });
