@@ -2,6 +2,7 @@ import { analyzeUrl } from "./security/url-analyzer.js";
 import { classifyDownloadDanger } from "./security/download-classifier.js";
 import { createBlocklistManager } from "./security/blocklist-manager.js";
 import { isTrustedExtensionSender } from "./security/message-policy.js";
+import { createNavigationMonitor } from "./security/navigation-monitor.js";
 
 const MAX_EVENTS = 50;
 
@@ -46,6 +47,20 @@ async function appendEvent(event) {
 async function updateDangerBadge(count) {
   await chrome.action.setBadgeBackgroundColor({ color: "#c2410c" });
   await chrome.action.setBadgeText({ text: count > 0 ? "!" : "" });
+}
+
+const navigationMonitor = createNavigationMonitor({
+  analyze: analyzeUrl,
+  onAlert: (event) => appendEvent(event)
+});
+
+let navigationQueue = Promise.resolve();
+
+function enqueueNavigation(operation) {
+  navigationQueue = navigationQueue
+    .then(operation)
+    .catch((error) => console.error("NeoX navigation monitoring failed:", error));
+  return navigationQueue;
 }
 
 const blocklistManager = createBlocklistManager({
@@ -196,6 +211,36 @@ chrome.runtime.onStartup.addListener(() => {
     .catch((error) => console.error("NeoX startup reconciliation failed:", error));
 });
 
+chrome.webNavigation.onBeforeNavigate.addListener((details) => {
+  void enqueueNavigation(async () => {
+    const stored = await chrome.storage.local.get(["neoXSettings"]);
+    if (stored.neoXSettings?.navigationProtection === false) {
+      navigationMonitor.onErrorOccurred(details);
+      return;
+    }
+    navigationMonitor.onBeforeNavigate(details);
+  });
+});
+
+chrome.webNavigation.onCommitted.addListener((details) => {
+  void enqueueNavigation(async () => {
+    const stored = await chrome.storage.local.get(["neoXSettings"]);
+    if (stored.neoXSettings?.navigationProtection === false) {
+      navigationMonitor.onErrorOccurred(details);
+      return;
+    }
+    await navigationMonitor.onCommitted(details);
+  });
+});
+
+chrome.webNavigation.onErrorOccurred.addListener((details) => {
+  void enqueueNavigation(async () => navigationMonitor.onErrorOccurred(details));
+});
+
+chrome.tabs.onRemoved.addListener((tabId) => {
+  navigationMonitor.onTabRemoved(tabId);
+});
+
 chrome.downloads.onCreated.addListener((item) => {
   if (item && typeof item.danger === "string") {
     enqueueDownloadEvent(item.id, item.danger, item);
@@ -284,6 +329,7 @@ chrome.runtime.onMessage.addListener((message, sender, sendResponse) => {
         const stored = await chrome.storage.local.get(["neoXSettings"]);
         const settings = { ...stored.neoXSettings, ...updates };
         await chrome.storage.local.set({ neoXSettings: settings });
+        if (settings.navigationProtection === false) navigationMonitor.clearAll();
         return { ok: true, settings };
       }
       default:
