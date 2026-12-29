@@ -72,3 +72,8 @@ test("extension pages use the documented minimum Manifest V3 CSP", () => {
     "script-src 'self'; object-src 'self';"
   );
 });
+
+test("navigation monitoring permission and runtime asset are declared", () => {
+  assert.ok(manifest.permissions.includes("webNavigation"));
+  assert.ok(existsSync(resolve(root, "security/navigation-monitor.js")));
+});
