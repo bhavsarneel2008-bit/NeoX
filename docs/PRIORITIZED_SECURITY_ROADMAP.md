@@ -20,7 +20,9 @@ The extension alone is not a full antivirus. A browser extension cannot reliably
 
 ### Capability-parity baseline
 
-The exact antivirus brand list from the earlier discussion was not present in the accessible NeoX repository materials. This roadmap therefore targets the major capability families found across established consumer security suites, rather than inventing a vendor list or claiming one-to-one parity. Add a vendor-by-vendor matrix only after the intended products are confirmed.
+The product owner has now confirmed the ten-vendor benchmark set. The full product-by-product comparison, capability map, NeoX gap analysis, source links and prioritised implementation sequence are maintained in [docs/ANTIVIRUS_VENDOR_BENCHMARK.md](ANTIVIRUS_VENDOR_BENCHMARK.md).
+
+The fixed benchmark set is Bitdefender Total Security / Antivirus Plus, Malwarebytes Premium, Norton 360, ESET HOME Security / Security Ultimate, McAfee+ Premium / Total Protection, Microsoft Defender Antivirus, F-Secure Total, Surfshark Antivirus / Surfshark One, TotalAV and Kaspersky Premium. Product features vary by tier, OS, version and country; this is a capability benchmark, not a claim that every tier contains every feature.
 
 Target capability families:
 
