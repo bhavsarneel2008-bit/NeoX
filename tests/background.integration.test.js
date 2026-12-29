@@ -15,7 +15,7 @@ const listeners = {
 const nativeRequests = [];
 const recentDownloads = [{
   id: 91, state: "complete", exists: true,
-  filename: "C:\\\\Users\\\\Test\\\\Downloads\\\\sample.exe",
+  filename: "C:\\Users\\Test\\Downloads\\sample.exe",
   fileSize: 4096, danger: "safe", startTime: "2026-12-27T08:00:00Z"
 }];
 const badge = { text: "", color: null };
@@ -256,7 +256,7 @@ test("FileGuard lists completed downloads using names and IDs, not absolute path
   assert.equal(response.recentScannableDownloads.length,1);
   assert.equal(response.recentScannableDownloads[0].fileName,"sample.exe");
   assert.equal(Object.hasOwn(response.recentScannableDownloads[0],"filename"),false);
-  assert.equal(JSON.stringify(response.recentScannableDownloads).includes("C:\\\\Users"),false);
+  assert.equal(JSON.stringify(response.recentScannableDownloads).includes("C:"),false);
 });
 
 test("FileGuard resolves completed Chrome download IDs and records no absolute path", async () => {
@@ -267,13 +267,13 @@ test("FileGuard resolves completed Chrome download IDs and records no absolute p
   const request = nativeRequests.at(-1);
   assert.equal(request.type,"scan_download");
   assert.equal(request.downloadId,91);
-  assert.match(request.filePath,/Downloads\\\\sample\\.exe$/);
+  assert.match(request.filePath,/Downloads\\sample\.exe$/);
   const event = state.securityEvents.find(item=>item.category==="fileguard-scan");
   assert.ok(event);
   assert.equal(event.fileName,"sample.exe");
   assert.equal(event.verdict,"unknown");
   assert.equal(event.independentNeoXScan,false);
-  assert.equal(JSON.stringify(event).includes("C:\\\\Users"),false);
+  assert.equal(JSON.stringify(event).includes("C:"),false);
 });
 
 test("FileGuard refuses incomplete and missing downloads before opening the native host", async () => {
@@ -290,8 +290,9 @@ test("FileGuard refuses incomplete and missing downloads before opening the nati
 });
 
 test("FileGuard rejects malformed download IDs", async () => {
+  const requestCountBefore = nativeRequests.length;
   const response = await send({type:"NEOX_SCAN_DOWNLOAD",downloadId:"91"});
   assert.equal(response.ok,false);
   assert.equal(response.status,"invalid_request");
-  assert.equal(nativeRequests.some(item=>item.type==="scan_download"),false);
+  assert.equal(nativeRequests.length,requestCountBefore);
 });
