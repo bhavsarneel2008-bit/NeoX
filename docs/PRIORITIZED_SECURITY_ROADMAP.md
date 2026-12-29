@@ -184,7 +184,10 @@ Do not try to make JavaScript or the extension behave like a kernel-level antivi
 
 #### P2.1 — Secure extension-to-native architecture
 - **Prototype exists in open PR #2:** C# Native Messaging host, exact extension-origin allowlist check, bounded length-prefixed frames, protocol-version and request-ID checks, strict command schemas, field limits and user-level install/uninstall scripts.
-- Treat this as an early prototype only. Its C# console test harness is not run by the current Node-only CI workflow, and Windows runtime behavior has not been verified.
+- **CI:** Node extension checks plus the .NET native-host protocol harness on Windows and Linux pass in workflow run #155.
+- The C# protocol harness is now run in CI on Windows and Linux; run #155 passed both matrix jobs and the Node tests/package job. This does not verify installed native-host or Defender runtime behavior.
+- The per-user installer now writes the `native-host-settings.json` file that the host requires to validate the extension origin. Keep this generated configuration synchronized with the registered extension ID.
+- **Elevation blocker:** Microsoft's MpCmdRun documentation requires an elevated command prompt; Chrome-launched Native Messaging hosts ordinarily inherit Chrome's user token. The prototype has no separate user-consented elevation broker or privileged service. Do not assume FileGuard scans work in an ordinary unelevated Chrome session, and do not recommend running Chrome as administrator.
 - Review caller-origin verification, editable per-user settings, native-host registration integrity, update trust, path handling and time-of-check/time-of-use behavior.
 - Sign binaries and installers with Authenticode; verify update signatures and support rollback before distribution.
 - Keep the bridge narrow and user-level where possible; never expose a generic command runner or arbitrary privileged operation.
@@ -200,8 +203,9 @@ Do not try to make JavaScript or the extension behave like a kernel-level antivi
 #### P2.3 — Verified file scanning and quarantine workflow
 - **Prototype exists in open PR #2:** a user-selected completed Chrome download can be passed to Microsoft's fixed `MpCmdRun.exe` custom-scan command; the host validates a local fixed-drive path and avoids shell command interpolation.
 - Current result semantics are intentionally conservative: Defender exit code 0 is `completed_unverified` with `verdict: unknown`; exit code 2 is `review_required` with `verdict: unknown`. Neither is a confirmed clean or malicious verdict.
-- Add Windows tests that reconcile scan results with authoritative Defender Protection History / supported result APIs before presenting a verdict. Include Defender remediation, user-action-required, error, timeout and scan-interrupted paths.
-- Review file replacement/TOCTOU between path validation and scanner open; test large files, reparse points, local fixed drives, access-denied and non-admin cases.
+- First design a separate, user-consented, least-privilege elevation handoff or Windows service. Microsoft's MpCmdRun tool requires an elevated command prompt, while a host started by Chrome inherits the browser's user context. Never elevate the entire browser as a shortcut.
+- Add Windows tests that reconcile scan results with authoritative Defender Protection History / supported result APIs before presenting a verdict. Include Defender remediation, user-action-required, error, timeout, scan-interrupted and elevation-denied paths.
+- Review file replacement/TOCTOU between path validation and scanner open; test large files, reparse points, local fixed drives, access-denied and standard-user/elevated-service boundaries.
 - Only after reliable verdict reconciliation, add quarantine/restore with a tamper-resistant audit log and explicit recovery path.
 - Do not claim independent NeoX signatures, continuous real-time protection, safe-file verdicts or quarantine until those functions exist and are independently tested.
 
