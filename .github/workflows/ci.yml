@@ -12,6 +12,25 @@ permissions:
   contents: read
 
 jobs:
+  native-host-tests:
+    name: Native host protocol tests (${{ matrix.os }})
+    runs-on: ${{ matrix.os }}
+    strategy:
+      fail-fast: false
+      matrix:
+        os:
+          - ubuntu-latest
+          - windows-latest
+    steps:
+      - name: Check out repository
+        uses: actions/checkout@v4
+      - name: Set up .NET 10
+        uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: 10.0.x
+      - name: Build and run native host protocol tests
+        run: dotnet run --project native/NeoX.NativeHost.Tests/NeoX.NativeHost.Tests.csproj --configuration Release
+
   test-and-package:
     runs-on: ubuntu-latest
     steps:
