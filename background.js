@@ -222,6 +222,21 @@ chrome.webNavigation.onBeforeNavigate.addListener((details) => {
   });
 });
 
+chrome.webNavigation.onBeforeRedirect.addListener((details) => {
+  void enqueueNavigation(async () => {
+    const stored = await chrome.storage.local.get(["neoXSettings"]);
+    if (stored.neoXSettings?.navigationProtection === false) {
+      navigationMonitor.onErrorOccurred(details);
+      return;
+    }
+    if (typeof details.redirectUrl !== "string") return;
+    navigationMonitor.onBeforeNavigate({
+      ...details,
+      url: details.redirectUrl
+    });
+  });
+});
+
 chrome.webNavigation.onCommitted.addListener((details) => {
   void enqueueNavigation(async () => {
     const stored = await chrome.storage.local.get(["neoXSettings"]);
