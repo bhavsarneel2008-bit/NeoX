@@ -54,6 +54,8 @@ The NeoX mainline remains a browser-security foundation, not a full antivirus or
 
 The capability comparison and staged delivery plan are maintained in [docs/ANTIVIRUS_VENDOR_BENCHMARK.md](docs/ANTIVIRUS_VENDOR_BENCHMARK.md) and [docs/PRIORITIZED_SECURITY_ROADMAP.md](docs/PRIORITIZED_SECURITY_ROADMAP.md).
 
+GitHub Actions now runs Node tests/package and .NET host-protocol tests on Windows and Linux; workflow run #155 passed all three jobs. This still does not represent end-to-end Windows Defender scanning from Chrome.
+
 Current limitations include:
 - No live URL/domain reputation or verified threat-intelligence feed.
 - No authoritative clean-versus-malicious scan verdict in the current FileGuard prototype.
