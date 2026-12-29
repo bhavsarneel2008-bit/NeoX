@@ -11,7 +11,6 @@ const listeners = {
   downloadCreated: null,
   downloadChanged: null,
   navigationBefore: null,
-  navigationRedirect: null,
   navigationCommitted: null,
   navigationError: null,
   tabRemoved: null
@@ -63,7 +62,6 @@ globalThis.chrome = {
   },
   webNavigation: {
     onBeforeNavigate: { addListener(fn) { listeners.navigationBefore = fn; } },
-    onBeforeRedirect: { addListener(fn) { listeners.navigationRedirect = fn; } },
     onCommitted: { addListener(fn) { listeners.navigationCommitted = fn; } },
     onErrorOccurred: { addListener(fn) { listeners.navigationError = fn; } }
   },
@@ -219,7 +217,7 @@ test("navigation monitor respects the user setting and clears retained tab state
   assert.equal(countAfter, countBefore);
 });
 
-test("real service worker correlates redirect target hosts into a privacy-preserving alert", async () => {
+test("real service worker correlates redirect navigation events into a privacy-preserving alert", async () => {
   state.neoXSettings = {
     ...state.neoXSettings,
     navigationProtection: true
@@ -230,14 +228,20 @@ test("real service worker correlates redirect target hosts into a privacy-preser
     url: "https://paypal-secure.example.net/start"
   };
   listeners.navigationBefore(initial);
-  listeners.navigationRedirect({
+  listeners.navigationError({
     ...initial,
-    redirectUrl: "https://example.org/final"
+    error: "net::ERR_ABORTED"
+  });
+  listeners.navigationBefore({
+    frameId: 0,
+    tabId: 46,
+    url: "https://example.org/final"
   });
   listeners.navigationCommitted({
     frameId: 0,
     tabId: 46,
-    url: "https://example.org/final"
+    url: "https://example.org/final",
+    transitionQualifiers: ["server_redirect"]
   });
   await new Promise(resolve => setTimeout(resolve, 35));
 
