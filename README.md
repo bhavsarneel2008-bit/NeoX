@@ -50,7 +50,7 @@ The ten-product capability benchmark and prioritized P0–P3 plan are documented
 
 ## Important limitations
 
-The NeoX `main` branch remains a browser-security foundation, not a full antivirus or endpoint security suite. Open draft [PR #2](https://github.com/bhav sarneel2008-bit/NeoX/pull/2) contains an experimental Windows FileGuard / Microsoft Defender prototype, but it is not merged or released. It does not yet provide an authoritative clean/malicious verdict, a verified elevation path, quarantine, an independent NeoX malware engine or continuous real-time endpoint scanning.
+The NeoX `main` branch remains a browser-security foundation, not a full antivirus or endpoint security suite. Open draft [PR #2](https://github.com/bhavsarneel2008-bit/NeoX/pull/2) contains an experimental Windows FileGuard / Microsoft Defender prototype, but it is not merged or released. It does not yet provide an authoritative clean/malicious verdict, a verified elevation path, quarantine, an independent NeoX malware engine or continuous real-time endpoint scanning.
 
 Current limitations include:
 - No live URL/domain reputation or verified threat-intelligence feed.
