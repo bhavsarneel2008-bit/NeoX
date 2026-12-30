@@ -35,7 +35,15 @@ The native host uses Chrome Native Messaging's length-prefixed JSON protocol. Th
 
 ## Limitations and release status
 
-The companion is an early integration milestone. Browser/Windows runtime verification is still required on supported Windows versions, including Defender active/passive mode, non-admin scanning behavior, large files, service-worker disconnect/restart, and Protection history reconciliation. The distributed binary is not yet Authenticode-signed. Do not install binaries from untrusted builds.
+The companion remains an experimental integration, not a released endpoint antivirus.
+
+- The workflow publishes an unsigned, self-contained Windows x64 package with the native host and installer scripts. It is for controlled testing only; it is not Authenticode-signed.
+- The native host invokes Microsoft Defender `MpCmdRun.exe` for a custom scan. Microsoft requires MpCmdRun to run from an elevated Command Prompt. A Chrome-launched Native Messaging host runs under Chrome's user context, and this prototype has no approved elevation broker/service. Therefore scan invocation from an ordinary Chrome session is **not yet operationally verified**. Do not run Chrome as administrator as a workaround.
+- Even where the command runs, exit code 0 is ambiguous (no malware found or successful remediation) and exit code 2 is ambiguous (remediation issue, user action or scan error). NeoX intentionally keeps the verdict unknown and does not quarantine.
+- Browser/Windows runtime verification is still required on supported Windows versions, including Defender active/passive mode, UAC/elevation denial, large files, service-worker disconnect/restart, scan timeout and Protection History reconciliation.
+- Address file replacement/TOCTOU, installer/native-host registration integrity, Authenticode signing, trusted updates and rollback before wider distribution.
+
+Do not install unsigned binaries from untrusted sources and do not rely on FileGuard as your sole antivirus protection.
 
 To remove the host, run:
 
