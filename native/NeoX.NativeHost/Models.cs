@@ -13,6 +13,7 @@ public sealed record NativeHostResponse
     public string? SignatureVersion { get; init; }
     public string? SignatureUpdated { get; init; }
     public int? DefenderExitCode { get; init; }
+    public int? DefenderProviderReturnCode { get; init; }
     public string Verdict { get; init; } = "unknown";
     public string? FileName { get; init; }
     public long? FileSize { get; init; }
