@@ -25,9 +25,12 @@ This is not a full antivirus or endpoint protection product.
 3. The user can explicitly add a domain to the DNR blocklist.
 4. The service worker serializes blocklist updates and reconciles saved entries with live rules.
 5. Chrome download danger states are recorded according to the user's local preference.
-6. The popup can request a manual AI Sentinel/ScamShield page scan.
-7. The content script returns capped finding metadata; the new bridge does not return matched page text.
-8. The Options page updates validated local settings through the service worker.
+6. When local URL analysis is enabled, the service worker analyzes committed top-level HTTP(S) destinations and uses Chrome's redirect qualifiers as context.
+7. Navigation events persist only the destination hostname, risk score and bounded signal metadata; full URLs, paths, queries and fragments are not persisted.
+8. Chrome's webNavigation API does not provide a reliable intermediate-host redirect list to this monitor. The resulting alert is advisory and does not cancel or block the navigation.
+9. The popup can request a manual AI Sentinel/ScamShield page scan.
+10. The content script returns capped finding metadata; the new bridge does not return matched page text.
+11. The Options page updates validated local settings through the service worker.
 
 ## Local storage
 
@@ -44,6 +47,7 @@ The new modules do not upload browsing history, full URLs, credentials, page tex
 - `activeTab`: inspect the active tab URL while the popup is open.
 - `declarativeNetRequest`: install user-requested domain block rules.
 - `downloads`: observe Chrome download danger states.
+- `webNavigation`: observe committed main-frame navigation metadata for local analysis. This is a sensitive browsing-activity permission and is governed by the local URL analysis setting.
 
 The original AI Sentinel content script remains matched to HTTP and HTTPS pages. That page access is required for its existing behavior and needs review before public store release.
 

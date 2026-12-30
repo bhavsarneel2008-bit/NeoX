@@ -1,7 +1,9 @@
 /**
  * Strict sender policy for privileged NeoX service-worker messages.
- * Only extension-owned pages from this exact extension ID are trusted.
+ * Only the extension's popup and options control surfaces are trusted.
  */
+const ALLOWED_EXTENSION_PATHS = new Set(["/popup.html", "/options.html"]);
+
 export function isTrustedExtensionSender(sender, extensionId) {
   if (
     !sender ||
@@ -16,13 +18,16 @@ export function isTrustedExtensionSender(sender, extensionId) {
 
   try {
     const parsed = new URL(sender.url);
-    // chrome-extension: is a non-special URL scheme; URL.origin may be
-    // the opaque string "null". Validate its parsed authority components.
+    // chrome-extension: can have an opaque URL.origin. Validate every
+    // authority component and the exact privileged page path instead.
     return parsed.protocol === "chrome-extension:" &&
       parsed.hostname === extensionId &&
       !parsed.username &&
       !parsed.password &&
-      !parsed.port;
+      !parsed.port &&
+      !parsed.search &&
+      !parsed.hash &&
+      ALLOWED_EXTENSION_PATHS.has(parsed.pathname);
   } catch {
     return false;
   }

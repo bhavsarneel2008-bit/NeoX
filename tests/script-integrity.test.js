@@ -25,7 +25,8 @@ test("all browser-facing JavaScript and security modules parse", () => {
     "security/trusted-origins.js",
     "security/message-policy.js",
     "security/scam-analyzer.js",
-    "security/browser-guard.js"
+    "security/browser-guard.js",
+    "security/navigation-monitor.js"
   ]) {
     assert.doesNotThrow(() => checkSyntax(path), path + " must parse");
   }
@@ -36,7 +37,8 @@ test("background module dependencies exist", () => {
   const imports = [
     "./security/url-analyzer.js",
     "./security/download-classifier.js",
-    "./security/blocklist-manager.js"
+    "./security/blocklist-manager.js",
+    "./security/navigation-monitor.js"
   ];
   for (const modulePath of imports) {
     assert.ok(source.includes('from "' + modulePath + '"'), "Missing import: " + modulePath);
@@ -111,6 +113,15 @@ test("release package includes transitive policy data and legal notices", () => 
   assert.ok(read("security/domain-blocklist.js").includes('./public-suffix-rules.js'));
 });
 
+test("content script does not use HTML parsing sinks for UI construction", () => {
+  const content = read("content.js");
+  for (const sink of [".innerHTML", ".outerHTML", "insertAdjacentHTML(", "document.write("]) {
+    assert.equal(content.includes(sink), false, "Forbidden content-script HTML sink: " + sink);
+  }
+  assert.ok(content.includes("document.createElementNS(namespace, \"svg\")"));
+  assert.ok(content.includes("badgeCount.textContent = \"0\""));
+});
+
 test("security UI and scanner hardening invariants remain present", () => {
   const content = read("content.js");
   assert.ok(content.includes('attachShadow({ mode: "closed" })'));
@@ -158,6 +169,18 @@ test("navigation protection is active in the live content script", () => {
   assert.ok(content.includes('document.addEventListener("submit", handleProtectedFormSubmit, true)'));
   assert.ok(content.includes("description.textContent = message"));
   assert.ok(options.includes("navigationProtection"));
+});
+
+test("main-frame navigation monitor is permissioned, wired and packaged", () => {
+  const manifest = JSON.parse(read("manifest.json"));
+  const background = read("background.js");
+  const build = read("scripts/build.mjs");
+  assert.ok(manifest.permissions.includes("webNavigation"));
+  assert.ok(background.includes('from "./security/navigation-monitor.js"'));
+  assert.ok(background.includes("chrome.webNavigation?.onCommitted"));
+  assert.ok(background.includes("ensureDefaults()"));
+  assert.ok(background.includes("localUrlAnalysisEnabled"));
+  assert.ok(build.includes('"security/navigation-monitor.js"'));
 });
 
 test("navigation protection preference is initialized and live-updated", () => {

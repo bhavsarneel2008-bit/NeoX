@@ -190,6 +190,79 @@ function renderBlocked(domains) {
   }
 }
 
+function formatBytes(value) {
+  if (!Number.isFinite(value) || value < 0) return "Size unavailable";
+  if (value < 1024) return value + " B";
+  const units = ["KB", "MB", "GB", "TB"];
+  let size = value;
+  let unit = -1;
+  do {
+    size /= 1024;
+    unit += 1;
+  } while (size >= 1024 && unit < units.length - 1);
+  return size.toFixed(size >= 100 ? 0 : 1) + " " + units[unit];
+}
+
+function renderFileGuardStatus(status) {
+  const pill = byId("fileGuardStatusPill");
+  const text = byId("fileGuardStatusText");
+  if (!status || !status.ok) {
+    pill.textContent = status?.status === "unsupported_os" ? "WINDOWS ONLY" :
+      status?.status === "busy" ? "SCANNING" :
+      status?.status === "elevation_required" ? "ELEVATION NEEDED" : "NOT CONNECTED";
+    pill.className = "status-pill neutral";
+    text.textContent = status?.message || "The optional NeoX Windows companion is not connected.";
+    return;
+  }
+  const review = status.antivirusEnabled === false || status.realTimeProtectionEnabled === false;
+  pill.textContent = review ? "REVIEW PROTECTION" : "CONNECTED";
+  pill.className = "status-pill " + (review ? "elevated" : "low");
+  const signature = status.signatureVersion ? " Security intelligence: " + status.signatureVersion + "." : "";
+  const updated = status.signatureUpdated ? " Last updated: " + new Date(status.signatureUpdated).toLocaleString() + "." : "";
+  text.textContent = (status.message || "Microsoft Defender status was read.") + signature + updated;
+}
+
+function renderScannableDownloads(downloads) {
+  const list = byId("scannableDownloadList");
+  list.replaceChildren();
+  if (!Array.isArray(downloads) || downloads.length === 0) {
+    addEmpty(list, "No completed local Chrome downloads are available to scan.");
+    return;
+  }
+  for (const download of downloads.slice(0, 5)) {
+    const row = document.createElement("li");
+    row.className = "item-row";
+    const main = document.createElement("div");
+    main.className = "item-main";
+    const title = document.createElement("div");
+    title.className = "item-title";
+    title.textContent = download.fileName || "Downloaded file";
+    const meta = document.createElement("div");
+    meta.className = "item-meta";
+    meta.textContent = formatBytes(download.fileSize) + " · Chrome: " + (download.danger || "unknown");
+    main.append(title, meta);
+    const button = document.createElement("button");
+    button.className = "remove-button";
+    button.type = "button";
+    button.textContent = "Scan";
+    button.setAttribute("aria-label", "Scan " + (download.fileName || "download") + " with Microsoft Defender");
+    button.addEventListener("click", async () => {
+      button.disabled = true;
+      button.textContent = "Scanning…";
+      byId("fileGuardStatusText").textContent = "Microsoft Defender is processing the selected download. Keep NeoX open.";
+      try {
+        const response = await send("NEOX_SCAN_DOWNLOAD", { downloadId: download.id });
+        renderFileGuardStatus({ok:response?.ok===true,status:response?.status,message:response?.message});
+      } catch {
+        byId("fileGuardStatusText").textContent = "The FileGuard scan request could not be completed.";
+      }
+      await refresh();
+    });
+    row.append(main, button);
+    list.appendChild(row);
+  }
+}
+
 function renderEvents(events) {
   const downloads = events.filter((event) => event.category === "browser-download-warning");
   const downloadList = byId("downloadList");
@@ -238,6 +311,16 @@ function renderEvents(events) {
   }
 }
 
+async function refreshFileGuardStatus() {
+  byId("fileGuardStatusPill").textContent = "CHECKING";
+  byId("fileGuardStatusText").textContent = "Checking the optional Windows companion.";
+  try {
+    renderFileGuardStatus(await send("NEOX_GET_FILEGUARD_STATUS"));
+  } catch {
+    renderFileGuardStatus({ok:false,status:"native_host_unavailable",message:"The NeoX Windows companion could not be reached."});
+  }
+}
+
 async function refresh() {
   showMessage("");
   const tabs = await chrome.tabs.query({ active: true, currentWindow: true });
@@ -263,7 +346,9 @@ async function refresh() {
       ? "Manual page scans are disabled in NeoX Settings"
       : "Scan this page locally";
     renderBlocked(stateResponse.blockedDomains || []);
+    renderScannableDownloads(stateResponse.recentScannableDownloads || []);
     renderEvents(stateResponse.securityEvents || []);
+    void refreshFileGuardStatus();
     if ((stateResponse.unreadDownloadAlerts || 0) > 0) {
       await send("NEOX_MARK_DOWNLOAD_ALERTS_READ");
     }
@@ -285,6 +370,10 @@ byId("scanPageButton").addEventListener("click", async () => {
 
 byId("refreshButton").addEventListener("click", () => {
   void refresh().catch((error) => showMessage(error.message, true));
+});
+
+byId("refreshFileGuardButton").addEventListener("click", () => {
+  void refreshFileGuardStatus();
 });
 
 byId("blockCurrentButton").addEventListener("click", async () => {

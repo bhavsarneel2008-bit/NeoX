@@ -7,7 +7,9 @@
     "storage",
     "activeTab",
     "declarativeNetRequest",
-    "downloads"
+    "downloads",
+    "webNavigation",
+    "nativeMessaging"
   ],
   "background": {
     "service_worker": "background.js",

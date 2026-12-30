@@ -104,3 +104,15 @@ button { cursor: pointer; }
 .ai-score { color: var(--amber); font-size: 10px; font-weight: 800; white-space: nowrap; }
 
 .header-actions { display: flex; align-items: center; gap: 7px; }
+
+
+.section-subheading {
+  color: var(--muted);
+  font-size: 10px;
+  font-weight: 700;
+  letter-spacing: .08em;
+  margin: 14px 0 4px;
+  text-transform: uppercase;
+}
+.fileguard-section .item-row { align-items: center; }
+.fileguard-section .remove-button { flex: 0 0 auto; min-width: 54px; }
