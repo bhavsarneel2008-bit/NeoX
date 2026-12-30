@@ -169,20 +169,24 @@ async function scanChromeDownload(downloadId) {
       : "The Microsoft Defender scan did not return a verified result.";
     await appendEvent({
       category: "fileguard-scan",
-      severity: status === "completed_unverified" ? "info" : "warning",
-      title: status === "completed_unverified" ? "Microsoft Defender scan command completed" :
+      severity: status === "scan_request_returned_unverified" ? "info" : "warning",
+      title: status === "scan_request_returned_unverified" ? "Defender scan request returned; verdict unknown" :
+        status === "access_denied" ? "Windows denied the Defender scan request" :
         status === "elevation_required" ? "FileGuard needs an elevated scan" :
         status === "review_required" ? "Microsoft Defender requires review" : "FileGuard scan did not complete",
       message,
       source: "microsoft-defender-native-host",
       downloadId, fileName, fileSize, status, verdict: "unknown",
       defenderExitCode: Number.isInteger(response.defenderExitCode) ? response.defenderExitCode : null,
-      defenderScanAttempted: status !== "elevation_required" && status !== "native_host_unavailable",
+      defenderProviderReturnCode: Number.isInteger(response.defenderProviderReturnCode) ? response.defenderProviderReturnCode : null,
+      defenderScanAttempted: status !== "native_host_unavailable" && status !== "invalid_request" && status !== "download_unavailable",
+      defenderScanRequestAccepted: status === "scan_request_returned_unverified",
       independentNeoXScan: false
     });
     return {
       ok: response.ok === true, status, message, verdict: "unknown",
       defenderExitCode: Number.isInteger(response.defenderExitCode) ? response.defenderExitCode : null,
+      defenderProviderReturnCode: Number.isInteger(response.defenderProviderReturnCode) ? response.defenderProviderReturnCode : null,
       fileName, fileSize, downloadId
     };
   } catch {
