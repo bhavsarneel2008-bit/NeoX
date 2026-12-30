@@ -31,7 +31,7 @@ internal static class Program
         var runner = new ProcessCommandRunner();
         var router = new RequestRouter(
             new DefenderStatusProvider(runner),
-            new DefenderScanner(runner, new DefenderExecutableLocator()));
+            new DefenderScanner(runner, new PowerShellExecutableLocator()));
 
         try
         {
