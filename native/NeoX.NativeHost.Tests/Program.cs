@@ -17,7 +17,10 @@ var tests = new (string Name, Func<Task> Run)[]
     ("unknown commands and extra properties are rejected", TestStrictSchema),
     ("wrong protocol versions are rejected", TestProtocolVersion),
     ("missing request IDs, download IDs and oversized paths are rejected", TestInvalidScanRequest),
-    ("request IDs must match the native-message correlation token", TestRequestIdMismatch)
+    ("request IDs must match the native-message correlation token", TestRequestIdMismatch),
+    ("Defender WMI scan command encodes paths rather than injecting source", TestWmiCommandEncoding),
+    ("Defender WMI command rejects oversized paths", TestWmiCommandRejectsOversizedPath),
+    ("Defender WMI command uses the documented class method", TestWmiCommandShape)
 };
 
 var failed = 0;
@@ -180,6 +183,32 @@ static async Task TestRequestIdMismatch()
         type = "get_status", protocolVersion = 1, requestId = Guid.NewGuid().ToString("D")
     }));
     Assert((await router.HandleAsync(document, RequestId)).Status == "invalid_request", "A mismatched request ID was accepted.");
+}
+
+static Task TestWmiCommandEncoding()
+{
+    const string hostilePath = @"C:\Users\Tester\Downloads\file'; exit 99; #.exe";
+    var arguments = DefenderWmiScanCommand.BuildArguments(hostilePath);
+    Assert(arguments.Count == 5 && arguments[3] == "-EncodedCommand", "Unexpected PowerShell argument shape.");
+    var script = Encoding.Unicode.GetString(Convert.FromBase64String(arguments[4]));
+    var encodedPath = Convert.ToBase64String(Encoding.UTF8.GetBytes(hostilePath));
+    Assert(script.Contains(encodedPath, StringComparison.Ordinal), "The path was not encoded as data.");
+    Assert(!script.Contains(hostilePath, StringComparison.Ordinal), "The raw path was interpolated into PowerShell source.");
+    return Task.CompletedTask;
+}
+static Task TestWmiCommandRejectsOversizedPath()
+{
+    Expect<ArgumentException>(() => DefenderWmiScanCommand.BuildArguments(new string('a', 4097)));
+    return Task.CompletedTask;
+}
+static Task TestWmiCommandShape()
+{
+    var script = Encoding.Unicode.GetString(Convert.FromBase64String(DefenderWmiScanCommand.BuildArguments(@"C:\Temp\sample.exe")[4]));
+    Assert(script.Contains("Invoke-CimMethod -ClassName 'MSFT_MpScan'", StringComparison.Ordinal), "Missing documented Defender WMI class.");
+    Assert(script.Contains("Namespace 'root/Microsoft/Windows/Defender'", StringComparison.Ordinal), "Incorrect Defender WMI namespace.");
+    Assert(script.Contains("MethodName 'Start'", StringComparison.Ordinal), "Missing Defender WMI Start method.");
+    Assert(script.Contains("ScanType = [byte]3", StringComparison.Ordinal) && script.Contains("ScanPath = $scanPath", StringComparison.Ordinal), "Missing custom scan arguments.");
+    return Task.CompletedTask;
 }
 
 static void Assert(bool condition, string message)
