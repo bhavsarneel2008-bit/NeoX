@@ -31,6 +31,34 @@ jobs:
       - name: Build and run native host protocol tests
         run: dotnet run --project native/NeoX.NativeHost.Tests/NeoX.NativeHost.Tests.csproj --configuration Release
 
+  fileguard-windows-package:
+    name: Build unsigned self-contained FileGuard package
+    runs-on: windows-latest
+    steps:
+      - name: Check out repository
+        uses: actions/checkout@v4
+      - name: Set up .NET 10
+        uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: 10.0.x
+      - name: Publish self-contained Windows native host
+        run: dotnet publish native/NeoX.NativeHost/NeoX.NativeHost.csproj --configuration Release --runtime win-x64 --self-contained true -p:PublishSingleFile=true -p:IncludeNativeLibrariesForSelfExtract=true --output fileguard-package
+      - name: Bundle installer and documentation
+        shell: pwsh
+        run: |
+          Copy-Item native/windows/Install-NeoXNativeHost.ps1 fileguard-package/
+          Copy-Item native/windows/Uninstall-NeoXNativeHost.ps1 fileguard-package/
+          Copy-Item native/windows/README.md fileguard-package/README-FileGuard.md
+          New-Item -ItemType Directory -Force artifacts | Out-Null
+          Compress-Archive -Path fileguard-package/* -DestinationPath artifacts/NeoX-FileGuard-Windows-x64-UNSIGNED.zip -Force
+      - name: Upload unsigned FileGuard companion package
+        uses: actions/upload-artifact@v4
+        with:
+          name: NeoX-FileGuard-Windows-x64-UNSIGNED
+          path: artifacts/NeoX-FileGuard-Windows-x64-UNSIGNED.zip
+          if-no-files-found: error
+          retention-days: 14
+
   test-and-package:
     runs-on: ubuntu-latest
     steps:
