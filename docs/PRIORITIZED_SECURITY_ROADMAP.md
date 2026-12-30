@@ -184,7 +184,7 @@ Do not try to make JavaScript or the extension behave like a kernel-level antivi
 
 #### P2.1 — Secure extension-to-native architecture
 - **Prototype exists in open PR #2:** C# Native Messaging host, exact extension-origin allowlist check, bounded length-prefixed frames, protocol-version and request-ID checks, strict command schemas, field limits and user-level install/uninstall scripts.
-- **CI:** Workflow run #155 passed the Node extension test/package job and the .NET native-host protocol harness on both Windows and Linux. Run #157 is additionally exercising the self-contained FileGuard package job; neither run is an end-to-end Defender scan test.
+- **CI run #157 passed all four jobs:** Node extension tests/package, .NET native-host protocol tests on Windows, .NET native-host protocol tests on Linux, and the self-contained unsigned Windows x64 FileGuard package build/upload. This does not represent an installed-host or end-to-end Defender scan test.
 - The per-user installer now writes the `native-host-settings.json` file that the host requires to validate the extension origin. Keep this generated configuration synchronized with the registered extension ID.
 - **Elevation blocker:** Microsoft's MpCmdRun documentation requires an elevated command prompt; Chrome-launched Native Messaging hosts ordinarily inherit Chrome's user token. The prototype has no separate user-consented elevation broker or privileged service. Do not assume FileGuard scans work in an ordinary unelevated Chrome session, and do not recommend running Chrome as administrator.
 - Review caller-origin verification, editable per-user settings, native-host registration integrity, update trust, path handling and time-of-check/time-of-use behavior.
