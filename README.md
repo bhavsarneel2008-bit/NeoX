@@ -7,6 +7,10 @@ NeoX is a single Chrome Manifest V3 security extension. The original heuristic p
 **Version:** 2.0.0  
 **Primary branch:** `main`
 
+## Ten-vendor benchmark and build roadmap
+
+The ten-product capability benchmark and prioritized P0–P3 plan are documented in [docs/ANTIVIRUS_VENDOR_BENCHMARK.md](docs/ANTIVIRUS_VENDOR_BENCHMARK.md) and [docs/PRIORITIZED_SECURITY_ROADMAP.md](docs/PRIORITIZED_SECURITY_ROADMAP.md). Product coverage varies by tier, OS and region; NeoX does not claim parity before implementation and verification.
+
 ## Integrated capabilities
 
 ### AI Sentinel — prompt-injection detection
@@ -46,12 +50,16 @@ NeoX is a single Chrome Manifest V3 security extension. The original heuristic p
 
 ## Important limitations
 
-NeoX 2.0 is a browser-security foundation, not a full antivirus or endpoint security suite. It does not yet include:
-- Live URL/domain reputation or a verified threat-intelligence feed.
-- Independent file-content malware scanning.
-- A Windows native companion or Microsoft Defender orchestration.
-- System-wide firewall enforcement, VPN or ransomware prevention.
-- Parental controls or commercial-grade endpoint detection and response.
+The NeoX `main` branch remains a browser-security foundation, not a full antivirus or endpoint security suite. Open draft [PR #2](https://github.com/bhavsarneel2008-bit/NeoX/pull/2) contains an experimental Windows FileGuard / Microsoft Defender prototype, but it is not merged or released. It does not yet provide an authoritative clean/malicious verdict, a verified elevation path, quarantine, an independent NeoX malware engine or continuous real-time endpoint scanning.
+
+Current limitations include:
+- No live URL/domain reputation or verified threat-intelligence feed.
+- No verified file scan verdict or supported elevation handoff for Defender custom scans.
+- No quarantine/restore workflow, independent NeoX malware engine or continuous real-time endpoint protection.
+- No system-wide firewall enforcement, VPN or ransomware prevention.
+- No parental controls or commercial-grade endpoint detection and response.
+
+Use Chrome's warnings and established endpoint protection. Do not treat a low NeoX heuristic score or an unverified FileGuard scan as proof that a page or file is safe.
 
 Use Chrome's own warnings and established endpoint protection. Do not treat a low NeoX heuristic score as proof that a page or file is safe.
 
